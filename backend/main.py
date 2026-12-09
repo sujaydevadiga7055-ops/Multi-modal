@@ -63,15 +63,48 @@ class Result(BaseModel):
     limitations: list[str]
 
 
+def model_for(media):
+    if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "resnet-gru":
+        return Model("video_resnet_gru.pth", "ResNet18 + temporal GRU", "1",
+                     "Uses sampled full frames. Coverage depends on the training data. Audio is excluded.")
+    if media == "audio" and os.getenv("DEEPSHIELD_AUDIO_MODEL") == "legacy-onnx":
+        return Model("best_model.onnx", "Windowed speech ONNX classifier", "legacy-contract",
+                     "Speech only. Window scores are exploratory.")
+    return MODELS[media]
+
+
 def artifact(model):
     return Path(os.getenv("DEEPSHIELD_MODEL_DIR", "models")) / model.file
+
+
+@app.middleware("http")
+async def bound_uploads(request, call_next):
+    if request.method != "POST" or not request.url.path.startswith("/api/analyze/"):
+        return await call_next(request)
+    maximum = int(os.getenv("DEEPSHIELD_MAX_BYTES", "52428800")) + 64 * 1024
+    announced = request.headers.get("content-length")
+    if announced and (not announced.isdecimal() or int(announced) > maximum):
+        return JSONResponse({"detail": "Upload exceeds the configured size limit."}, status_code=413)
+    receive = request.receive
+    received = 0
+
+    async def limited_receive():
+        nonlocal received
+        message = await receive()
+        received += len(message.get("body", b""))
+        if received > maximum:
+            raise HTTPException(413, "Upload exceeds the configured size limit.")
+        return message
+
+    from starlette.requests import Request
+    return await call_next(Request(request.scope, receive=limited_receive))
 
 
 def models_status():
     return [
         {"id": media, "name": model.name, "version": model.version,
          "checkpoint": model.file, "available": artifact(model).is_file(), "limitation": model.limit}
-        for media, model in MODELS.items()
+        for media in MODELS for model in [model_for(media)]
     ]
 
 
@@ -189,7 +222,7 @@ def analyze(media: Media, file: UploadFile = File(...)):
         raise HTTPException(415, f"Unsupported MIME type for {media}.")
     if not WORKERS.acquire(blocking=False):
         raise HTTPException(429, "Analysis capacity is busy. Try again shortly.")
-    model = MODELS[media]
+    model = model_for(media)
     start = perf_counter()
     try:
         with TemporaryDirectory(prefix="deepshield-") as directory:

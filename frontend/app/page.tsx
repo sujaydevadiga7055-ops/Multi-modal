@@ -1,0 +1,192 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Activity, ArrowDownToLine, ArrowRight, AudioLines, CircleHelp, Film, FlaskConical, History, Image as ImageIcon, LayoutDashboard, Menu, Moon, ShieldCheck, Sun, UploadCloud } from "lucide-react";
+
+const modalities = {
+  image: { label: "Image", icon: ImageIcon, formats: ".jpg,.jpeg,.png,.webp", description: "Examine photographs, generated images, and material edits." },
+  audio: { label: "Audio", icon: AudioLines, formats: ".wav,.mp3,.flac,.m4a,.ogg", description: "Inspect speech for evidence of synthesis or voice manipulation." },
+  video: { label: "Video", icon: Film, formats: ".mp4,.mov,.avi,.webm", description: "Examine sampled faces for evidence of video manipulation." },
+};
+type Media = keyof typeof modalities;
+type Page = "home" | "dashboard" | "history" | "metrics" | "method" | Media;
+type Model = { id: Media; name: string; available: boolean; checkpoint: string; limitation: string };
+type Result = { id: string; media: Media; predicted_class: string; confidence: number | null; probabilities: Record<string, number>; calibrated: boolean; model: string; version: string; processing_ms: number; findings: string[]; limitations: string[]; timeline: { time: number; score: number }[] };
+type Metrics = { status: string; reason?: string; modality?: string; dataset?: string; accuracy?: number; balanced_accuracy?: number; macro_f1?: number; samples?: number };
+const names: Record<Page, string> = { home: "Overview", dashboard: "Dashboard", image: "Image analysis", audio: "Audio analysis", video: "Video analysis", history: "History", metrics: "Evaluation", method: "Methodology" };
+const nav = { dashboard: LayoutDashboard, image: ImageIcon, audio: AudioLines, video: Film, history: History, metrics: FlaskConical, method: CircleHelp };
+const pct = (score: number) => `${Math.round(score * 100)}%`;
+const isPage = (value: string): value is Page => Object.hasOwn(names, value);
+
+async function get<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(typeof body?.detail === "string" ? body.detail : `Request failed (${response.status}).`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export default function Home() {
+  const [page, setPage] = useState<Page>("home");
+  const [theme, setTheme] = useState("dark");
+  const [menu, setMenu] = useState(false);
+  const [models, setModels] = useState<Model[]>([]);
+  const [history, setHistory] = useState<Result[]>([]);
+  const [metrics, setMetrics] = useState<Metrics>();
+  const [connectionError, setConnectionError] = useState("");
+  const [selected, setSelected] = useState<Result>();
+
+  async function refresh() {
+    const results = await Promise.allSettled([
+      get<Model[]>("/api/models").then(setModels),
+      get<Result[]>("/api/history?limit=100").then(setHistory),
+      get<Metrics>("/api/metrics").then(setMetrics),
+    ]);
+    setConnectionError(results.some(item => item.status === "rejected") ? "Some workspace data could not be loaded." : "");
+  }
+
+  useEffect(() => {
+    const sync = () => {
+      const hash = location.hash.slice(1);
+      setPage(isPage(hash) ? hash : "home");
+      setMenu(false);
+      setSelected(undefined);
+    };
+    sync();
+    setTheme(localStorage.getItem("deepshield-theme") ?? "dark");
+    void refresh();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  const online = models.filter(model => model.available).length;
+  return <div className="shell" data-theme={theme}>
+    <aside className={menu ? "sidebar opened" : "sidebar"} aria-label="Workspace navigation">
+      <a className="brand" href="#home" onClick={() => setMenu(false)}><span className="brandMark"><ShieldCheck size={22} /></span> DeepShield <strong>AI</strong></a>
+      <div className="sidebarBody">
+        <span className="navLabel">Workspace</span>
+        {Object.entries(nav).map(([key, Icon]) => <a key={key} href={`#${key}`} aria-current={page === key ? "page" : undefined}><Icon size={17} />{names[key as Page]}</a>)}
+      </div>
+      <div className="sidebarFooter"><span className={online ? "statusDot ready" : "statusDot"} />{models.length ? `${online} of ${models.length} checkpoints installed` : "Model status unavailable"}</div>
+    </aside>
+    <main>
+      <header className="topbar">
+        <div className="breadcrumb"><button className="iconButton mobileMenu" aria-label="Toggle navigation" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu size={19} /></button><span>DeepShield AI</span><span aria-hidden>/</span><strong>{names[page]}</strong></div>
+        <button className="iconButton" aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} onClick={() => { const next = theme === "dark" ? "light" : "dark"; setTheme(next); localStorage.setItem("deepshield-theme", next); }}>{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</button>
+      </header>
+      <div className="content">
+        {connectionError && <div className="notice" role="status">{connectionError} <button onClick={() => void refresh()}>Retry</button></div>}
+        {page === "home" && <>
+          <section className="hero">
+            <div><div className="eyebrow"><Activity size={15} /> Local media forensics</div><h1>Examine the evidence.</h1><p>Analyze images, speech, and video for signs of synthetic or manipulated content. Review the signals behind each result in one workspace.</p><a className="primary" href="#dashboard">Open workspace <ArrowRight size={17} /></a></div>
+            <div className="heroGraphic" aria-hidden="true"><div className="scope"><div className="scopeInner"><ShieldCheck size={65} strokeWidth={1.2} /></div></div><span className="coordinate top">+</span><span className="coordinate bottom">+</span></div>
+          </section>
+          <h2>Choose a modality</h2><Cards models={models} />
+          <section className="methodStrip"><FlaskConical size={25} /><div><h2>How analysis works</h2><p>Validate the file, apply the modality’s model, and review its scores and limitations.</p></div><a href="#method">Read methodology <ArrowRight size={16} /></a></section>
+        </>}
+        {page === "dashboard" && <>
+          <Heading title="Analysis dashboard" subtitle="Start a new analysis or revisit a result from this workspace." />
+          <div className="stats"><div><span>Recent analyses loaded</span><strong>{history.length}</strong></div><div><span>Checkpoints installed</span><strong>{online}<small> / {models.length || 3}</small></strong></div><div><span>Inconclusive results loaded</span><strong>{history.filter(item => item.predicted_class === "inconclusive").length}</strong></div></div>
+          <h2>Analysis tools</h2><Cards models={models} />
+          <div className="headingRow"><h2>Recent analyses</h2><a href="#history">View history <ArrowRight size={16} /></a></div>
+          <HistoryList history={history.slice(0, 5)} select={setSelected} />{selected && <ResultView result={selected} />}
+        </>}
+        {(page === "image" || page === "audio" || page === "video") && <Analyzer key={page} media={page} model={models.find(model => model.id === page)} onResult={() => void refresh()} />}
+        {page === "history" && <><Heading title="Analysis history" subtitle="The local workspace stores scores and findings. Uploaded media is discarded after processing." /><HistoryList history={history} select={setSelected} />{selected && <ResultView result={selected} />}</>}
+        {page === "metrics" && <><Heading title="Model evaluation" subtitle="Performance measured on labeled media independent of training." />
+          {metrics?.status === "measured" && metrics.accuracy !== undefined ? <section className="panel"><h2>{metrics.modality} · {metrics.dataset}</h2><p>Accuracy {pct(metrics.accuracy)} across {metrics.samples} samples</p><p>Balanced accuracy {pct(metrics.balanced_accuracy ?? 0)} · Macro F1 {pct(metrics.macro_f1 ?? 0)}</p><a href="/api/metrics" download="deepshield-metrics.json">Download evaluation JSON</a></section> : <div className="panel"><h2>Independent results unavailable</h2><p>{metrics?.reason ?? "An evaluation report is required to display accuracy."}</p></div>}
+          <h2>Model registry</h2><Cards models={models} /></>}
+        {page === "method" && <><Heading title="Methodology" subtitle="What the models look for and how to interpret their output." /><div className="panel prose"><h2>Analysis pipeline</h2><ol><li>Validate the file format, size, and decoded media.</li><li>Run the applicable checkpoint and aggregate model scores.</li><li>Return class scores, observations, limitations, and an inconclusive result when evidence is insufficient.</li></ol><h2>Interpreting a score</h2><p>Scores are uncalibrated estimates. Treat them as one piece of evidence alongside provenance and independent review.</p><h2>Privacy</h2><p>Media is processed locally and removed after the request. Result metadata remains in the local database. Run the service on a trusted machine.</p></div></>}
+        <footer><ShieldCheck size={15} /> DeepShield AI <span>Probabilistic media analysis</span></footer>
+      </div>
+    </main>
+  </div>;
+}
+
+function Heading({ title, subtitle }: { title: string; subtitle: string }) {
+  return <section className="heading"><h1>{title}</h1><p>{subtitle}</p></section>;
+}
+
+function Cards({ models }: { models: Model[] }) {
+  return <div className="cards">{Object.entries(modalities).map(([key, item]) => {
+    const model = models.find(model => model.id === key);
+    return <a className="card" key={key} href={`#${key}`}>
+      <div className="cardTop"><span className="tileIcon"><item.icon size={22} /></span><span className={model?.available ? "available" : "muted"}><i className={model?.available ? "statusDot ready" : "statusDot"} />{model ? model.available ? "Checkpoint installed" : "Checkpoint required" : "Status unavailable"}</span></div>
+      <h3>{item.label} analysis</h3><p>{item.description}</p><span className="cardLink">Open tool <ArrowRight size={15} /></span>
+    </a>;
+  })}</div>;
+}
+
+function Analyzer({ media, model, onResult }: { media: Media; model?: Model; onResult: () => void }) {
+  const item = modalities[media];
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File>();
+  const [preview, setPreview] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [result, setResult] = useState<Result>();
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  function choose(file?: File) {
+    if (!file) return;
+    setError(""); setResult(undefined); setFile(undefined); setPreview("");
+    if (!item.formats.split(",").some(ext => file.name.toLowerCase().endsWith(ext))) { setError("Choose a file in a supported format."); return; }
+    if (file.size === 0 || file.size > 50 * 1024 * 1024) { setError("Choose a non-empty file up to 50 MiB."); return; }
+    setFile(file);
+  }
+  async function submit() {
+    if (!file || busy) return;
+    setBusy(true); setError(""); setResult(undefined);
+    try {
+      const payload = new FormData();
+      payload.append("file", file);
+      setResult(await get<Result>(`/api/analyze/${media}`, { method: "POST", body: payload }));
+      onResult();
+    } catch (exception) {
+      setError(exception instanceof Error ? exception.message : "Analysis failed.");
+    } finally { setBusy(false); }
+  }
+  return <>
+    <Heading title={names[media]} subtitle={item.description} />
+    <div className="analysisGrid">
+      <section className="panel"><h2>Upload media</h2>
+        <input ref={input} type="file" accept={item.formats} hidden onChange={event => { choose(event.target.files?.[0]); event.target.value = ""; }} />
+        <button type="button" className={`dropzone ${dragging ? "dragging" : ""}`} disabled={busy} onClick={() => input.current?.click()} onDragOver={event => { event.preventDefault(); setDragging(!busy); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); if (!busy) choose(event.dataTransfer.files[0]); }}>
+          <UploadCloud size={30} /><strong>Drop a file or browse</strong><span>{item.formats.replaceAll(".", "").toUpperCase().replaceAll(",", " · ")} · Up to 50 MiB</span>
+        </button>
+        {file && <div className="file"><span>{file.name}</span><small>{(file.size / 1024 / 1024).toFixed(2)} MiB</small></div>}
+        {preview && (media === "image" ? <img className="preview" src={preview} alt="Selected file preview" /> : media === "audio" ? <audio className="preview" controls src={preview} /> : <video className="preview" controls src={preview} />)}
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={!file || busy || !model?.available} onClick={() => void submit()}>{busy ? "Analyzing…" : "Run analysis"} <ArrowRight size={17} /></button>
+        {busy && <progress aria-label="Analysis in progress" />}
+      </section>
+      <section className="panel modelPanel"><span className="tileIcon"><Activity size={21} /></span><h2>Detection model</h2><p>{model?.name ?? "Model information unavailable"}</p>{model && !model.available && <p className="notice">Install <code>{model.checkpoint}</code> to enable analysis.</p>}<p>{model?.limitation}</p></section>
+    </div>
+    {result && <ResultView result={result} />}
+  </>;
+}
+
+function HistoryList({ history, select }: { history: Result[]; select: (result: Result) => void }) {
+  if (!history.length) return <p className="panel muted">No analyses have been recorded yet.</p>;
+  return <ul className="history">{history.map(item => <li key={item.id}><button onClick={() => select(item)}><span>{names[item.media]}</span><strong>{item.predicted_class}</strong><span>{Math.round(item.processing_ms)} ms</span><ArrowRight size={16} /></button></li>)}</ul>;
+}
+
+function ResultView({ result }: { result: Result }) {
+  const [time, setTime] = useState<number>();
+  const timeline = result.timeline;
+  return <section className="panel result" aria-live="polite">
+    <div className="headingRow"><div><span className="eyebrow">{result.model} · {result.version}</span><h2>{result.predicted_class}</h2></div><a className="secondary" href={`/api/reports/${result.id}`}><ArrowDownToLine size={17} /> Report</a></div>
+    {result.confidence !== null && <p>Top model score <strong>{pct(result.confidence)}</strong> · {result.calibrated ? "calibrated" : "uncalibrated"}</p>}
+    <div className="scores">{Object.entries(result.probabilities).map(([label, score]) => <label key={label}><span>{label}</span><meter min={0} max={1} value={score}>{pct(score)}</meter><strong>{pct(score)}</strong></label>)}</div>
+    {timeline.length > 0 && <div><h3>Model scores over time</h3><div className="timeline" aria-label="Per-window scores">{timeline.map((point, index) => <button key={index} title={`${point.time}s · ${pct(point.score)}`} aria-label={`${point.time} seconds, ${pct(point.score)}`} onClick={() => setTime(index)} style={{ height: `${Math.max(point.score * 100, 3)}%` }} />)}</div>{time !== undefined && timeline[time] && <p>{timeline[time].time}s · {pct(timeline[time].score)}</p>}</div>}
+    {result.findings.map(finding => <p key={finding}>{finding}</p>)}
+    <ul>{result.limitations.map(limit => <li key={limit}>{limit}</li>)}</ul>
+    <small>Analysis {result.id} · {Math.round(result.processing_ms)} ms</small>
+  </section>;
+}
