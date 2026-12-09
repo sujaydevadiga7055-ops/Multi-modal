@@ -81,6 +81,8 @@ This setup is for a single trusted local user. The API has no account or per-use
 
 ## Train, calibrate, and evaluate
 
+For the GenD, VideoMAE, EfficientNet-B7 and R3D video comparison, see the [video foundation guide](docs/video-foundation.md).
+
 For Kaggle inputs, GPU settings and checkpoint handoffs, see the [Kaggle execution guide](docs/kaggle.md). For CLIP/DINOv2/PSCC-Net selection and export, see the [image fusion guide](docs/image-fusion.md). See the [Phase 2 model and evaluation guide](docs/phase2.md) for the frozen image and video candidates and separate modality notebooks.
 
 Use [the GPU notebook](notebooks/deepshield_gpu.ipynb) in Colab or Kaggle, or run these commands with an authorized local dataset. The same commands detect CUDA and use mixed precision when available.

@@ -9,7 +9,7 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 from scipy.special import softmax
 
-from ml.manifest import LABELS, read_manifest
+from ml.manifest import LABELS, align_scores, manifest_labels, read_manifest
 
 
 def checkpoint_digest(path):
@@ -27,7 +27,7 @@ class Calibration:
 def shifted_logits(values, labels, boundary):
     if boundary:
         values = values.copy()
-        values[..., labels.index("manipulated")] -= boundary
+        values[..., labels.index("fake" if "fake" in labels else "manipulated")] -= boundary
     return values
 
 
@@ -74,12 +74,14 @@ def binary_operating_point(values, actual):
 
 def fit(args):
     from backend.main import score_file
-    labels = LABELS[args.modality]
     rows = [row for row in read_manifest(args.manifest, args.root, args.modality)
             if row["split"] == "validation"]
+    labels = manifest_labels(rows, args.modality)
     probabilities, actual, identities = [], [], set()
     for row in rows:
         scores, _, _ = score_file(row["resolved"], args.modality, args.checkpoint)
+        if args.modality == "video":
+            scores = align_scores(scores, labels)
         if scores:
             probabilities.append([scores[label] for label in labels])
             actual.append(labels.index(row["label"]))

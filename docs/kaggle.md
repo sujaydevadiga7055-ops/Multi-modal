@@ -2,7 +2,7 @@
 
 Import the notebook for the modality you want to train. Open **Session options** and select **GPU T4 x2** or **GPU P100**, depending on availability. The notebooks use one CUDA device. Enable **Internet** for GitHub, PyPI and the official weight downloads. Kaggle account verification, competition rule acceptance and a remaining free GPU quota can be required. No paid service is used by these workflows.
 
-For image model selection, external GenImage/COVERAGE evaluation, and the fusion export, follow the [image fusion guide](image-fusion.md). The audio and video workflows below are unchanged.
+For image model selection, external GenImage/COVERAGE evaluation, and the fusion export, follow the [image fusion guide](image-fusion.md). For video inventory, candidates, and deployment, see the [video foundation guide](video-foundation.md).
 
 ## Attach these exact inputs
 
@@ -10,7 +10,7 @@ For image model selection, external GenImage/COVERAGE evaluation, and the fusion
 | --- | --- | --- |
 | [Image](../notebooks/image_training.ipynb) | [CIFAKE](https://www.kaggle.com/datasets/birdy654/cifake-real-and-ai-generated-synthetic-images) and [CASIA 2.0 mirror](https://www.kaggle.com/datasets/sophatvathana/casia-dataset) | In **Add Input → Datasets**, attach both slugs. CIFAKE must have published `train/REAL`, `train/FAKE`, `test/REAL`, `test/FAKE`. The CASIA v2 original filenames under `Au/` and `Tp/` provide recoverable source links. The notebook reserves the official CIFAKE test and a source-grouped CASIA fold. |
 | [Audio](../notebooks/audio_training.ipynb) | [ASVspoof 2019 mirror](https://www.kaggle.com/datasets/awsaf49/asvpoof-2019-dataset) | In **Add Input → Datasets**, attach the LA release with `ASVspoof2019_LA_cm_protocols` and train/dev/eval FLAC folders. The notebook uses official enrollment groups, attack labels and partitions. The ASVspoof5 AASIST checkpoint initializes the network. |
-| [Video](../notebooks/video_training.ipynb) | [Deepfake Detection Challenge data](https://www.kaggle.com/competitions/deepfake-detection-challenge/data) | Accept the competition rules, then use **Add Input** to attach competition data. The notebook needs the labeled 400-video sample only. It reads `train_sample_videos.zip` or extracted `train_sample_videos/metadata.json`. Each fake and its named original stay in the same partition. |
+| [Video](../notebooks/video_training.ipynb) | DFDC, FaceForensics++, Celeb-DF v2 and GenVideo-100K | Attach authorized full-video subsets and a curated, split-aware inventory. See exact input URLs and layout in the [video foundation guide](video-foundation.md). |
 
 If an organizer release must be uploaded privately, use the sources and applicable terms from the [CIFAKE authors](https://github.com/jordan-bird/CIFAKE-Real-and-AI-Generated-Synthetic-Images), [CASIA v2 annotation project](https://github.com/namtpham/casia2groundtruth), [University of Edinburgh ASVspoof 2019 record](https://datashare.ed.ac.uk/handle/10283/3336), or [DFDC competition](https://www.kaggle.com/competitions/deepfake-detection-challenge/data). Set the input path in the preparation cell for a privately mounted copy. Preserve dataset directory names and file metadata. Verify the dataset license before attaching or redistributing any copy.
 
@@ -33,8 +33,8 @@ The notebooks reuse Kaggle's CUDA PyTorch and torchvision. CUDA training uses FP
 | --- | --- | --- |
 | Image | `image_model_3class_v2.pth` or `image_foundation.pth` | Default adapter for ResNet-18 or `DEEPSHIELD_IMAGE_MODEL=vision-fusion` for a winning probe/fusion |
 | Audio | `AASIST.pth` | Default audio adapter |
-| Video | `video_r3d18.pth` | `DEEPSHIELD_VIDEO_MODEL=r3d` |
+| Video | `video_foundation.pth` or `video_r3d18.pth` | `DEEPSHIELD_VIDEO_MODEL=video-foundation` or `r3d`, according to the validation winner |
 
 Copy the matching calibration JSON into the same model directory. Restart the API and verify `GET /api/models`. Set `DEEPSHIELD_METRICS` to your chosen evaluation's `metrics.json` if you want to display the report.
 
-The report marks these as `within-corpus-v1` pilots. Test files are held out from training, checkpoint selection and calibration. CIFAKE shares its generator family across splits, and CASIA lineage is limited to recoverable filenames plus duplicate checks. DFDC sample metadata has no actor IDs, and its edit methods and camera conditions recur across source groups. It does not measure detection of fully synthetic no-face video. Broad 90%+ claims require a sufficiently large, realistic external dataset per modality, with independently held-out generators, identities and sources. Calibration coverage, abstentions, class recall and error rates matter alongside accuracy. Existing directly measured pilots are in [the Phase 2 report](phase2.md).
+The report identifies its split protocol. Default image and audio holdouts use `within-corpus-v1`. Test files are held out from training, checkpoint selection and calibration. CIFAKE shares its generator family across splits, and CASIA lineage is limited to recoverable filenames plus duplicate checks. The current video notebook requires an external-corpus or unseen-generator holdout, with full-frame labels for both fake subtypes. DFDC's original-video IDs alone do not identify actors across corpora. Broad 90%+ claims require a sufficiently large, realistic external dataset per modality, with independently held-out generators, identities and sources. Calibration coverage, abstentions, class recall and error rates matter alongside accuracy. Existing directly measured pilots are in [the Phase 2 report](phase2.md).

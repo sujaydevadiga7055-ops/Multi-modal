@@ -25,8 +25,9 @@ def stress_file(path, modality, stress):
                       "-protocol_whitelist", "file", "-i", str(path)]
             if modality == "video":
                 output = root / "stressed.mp4"
-                settings = ["-map", "0:v:0", "-an", "-vf", "scale=-2:360", "-c:v", "libx264",
-                            "-threads", "2", "-crf", "34", "-pix_fmt", "yuv420p"]
+                scale = ["-vf", "scale=max(2\\,trunc(iw/4)*2):max(2\\,trunc(ih/4)*2)"] if stress == "resize" else ["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]
+                settings = ["-map", "0:v:0", "-an", *scale, "-c:v", "libx264",
+                            "-threads", "2", "-crf", "18" if stress == "resize" else "34", "-pix_fmt", "yuv420p"]
             elif stress == "noise":
                 output = root / "stressed.wav"
                 settings = ["-f", "lavfi", "-i", "anoisesrc=c=white:a=0.015:r=16000:seed=42",

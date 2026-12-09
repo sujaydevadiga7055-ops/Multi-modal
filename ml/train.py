@@ -16,7 +16,7 @@ from backend.main import MODELS, artifact, probe
 from image_predictor import build_model, transform
 from ml.forensics import AUDIO_CLASSES, AUDIO_WINDOW, audio_model, decode_audio
 from ml import temporal
-from ml.manifest import LABELS, read_manifest
+from ml.manifest import LABELS, manifest_labels, read_manifest
 from ml.video import FRAME_COUNT, VideoClassifier, decode
 
 
@@ -52,7 +52,8 @@ class MediaDataset(Dataset):
             indices = torch.linspace(0, len(value) - 1, FRAME_COUNT).round().long()
             value = value[indices]
         labels = AUDIO_CLASSES if self.modality == "audio" else LABELS[self.modality]
-        return value, labels.index(row["label"])
+        label = "manipulated" if self.modality == "video" and row["label"] == "fake" else row["label"]
+        return value, labels.index(label)
 
 
 def network(args):
@@ -99,14 +100,15 @@ def train(args):
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     partitions = read_manifest(args.manifest, args.root, args.modality)
+    classes = manifest_labels(partitions, args.modality)
     args.output.mkdir(parents=True, exist_ok=True)
     groups = {}
     for split in ("train", "validation"):
         rows = [row for row in partitions if row["split"] == split]
         if args.subset:
-            buckets = [[row for row in rows if row["label"] == label] for label in LABELS[args.modality]]
+            buckets = [[row for row in rows if row["label"] == label] for label in classes]
             rows = [row for bucket in buckets for row in random.sample(bucket, min(len(bucket), args.subset))]
-        if {row["label"] for row in rows} != set(LABELS[args.modality]):
+        if {row["label"] for row in rows} != set(classes):
             raise ValueError(f"{split} requires examples of every class.")
         groups[split] = MediaDataset(rows, args.modality, split == "train", args.architecture)
     model = network(args).to(device)
@@ -121,7 +123,7 @@ def train(args):
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", patience=1)
     mixed_precision = device.type == "cuda" and not args.fp32
     scaler = torch.amp.GradScaler("cuda", enabled=mixed_precision)
-    labels = AUDIO_CLASSES if args.modality == "audio" else LABELS[args.modality]
+    labels = AUDIO_CLASSES if args.modality == "audio" else classes
     counts = [sum(row["label"] == label for row in groups["train"].rows) for label in labels]
     loss_fn = nn.CrossEntropyLoss(weight=torch.tensor([1 / count for count in counts], device=device))
     loader_args = dict(num_workers=args.workers, pin_memory=device.type == "cuda")

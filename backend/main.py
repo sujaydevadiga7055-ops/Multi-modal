@@ -72,6 +72,9 @@ def model_for(media):
     if media == "image" and os.getenv("DEEPSHIELD_IMAGE_MODEL") == "fsd-pscc":
         return Model("image_fsd_pscc.json", "FSD + PSCC-Net forensic ensemble", "1",
                      "Research-use image detector. Coverage depends on the data used to fit the three-class head.")
+    if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "video-foundation":
+        return Model("video_foundation.pth", "Full-frame video forensic classifier", "1",
+                     "Video-level authenticity estimates depend on the training sources and generators.")
     if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "r3d":
         return Model("video_r3d18.pth", "R3D-18 full-frame temporal detector", "1",
                      "Scores contiguous clips with or without faces. Coverage depends on training data.")
@@ -145,12 +148,22 @@ def connect():
     return db
 
 
+def public_result(result):
+    if result["media"] == "video":
+        if result["predicted_class"] == "manipulated":
+            result["predicted_class"] = "fake"
+        scores = result["probabilities"]
+        if "manipulated" in scores:
+            scores["fake"] = scores.pop("manipulated")
+    return result
+
+
 def read_result(analysis_id):
     with closing(connect()) as db:
         row = db.execute("SELECT result FROM analyses WHERE id = ?", (str(analysis_id),)).fetchone()
     if row is None:
         raise HTTPException(404, "Analysis was not found.")
-    return json.loads(row[0])
+    return public_result(json.loads(row[0]))
 
 
 def copy_media(upload, path):
@@ -222,6 +235,9 @@ def score_file(path, media, checkpoint):
     if media == "audio" and checkpoint.name == "audio_xlsr.pth":
         from ml.xlsr import predict
         return predict(path, checkpoint)
+    if media == "video" and checkpoint.name == "video_foundation.pth":
+        from ml.video_foundation import predict
+        return predict(path, duration, checkpoint)
     if media == "video" and checkpoint.name == "video_r3d18.pth":
         from ml.temporal import predict
         scores, timeline = predict(path, duration, checkpoint)
@@ -309,6 +325,10 @@ def analyze(media: Media, file: UploadFile = File(...)):
     confidence = scores.get(label)
     if confidence is None or confidence < threshold:
         label = "inconclusive"
+    if media == "video" and "manipulated" in scores:
+        scores = {"real": scores["real"], "fake": scores["manipulated"]}
+        if label == "manipulated":
+            label = "fake"
     result = Result(
         id=uuid4(), media=media, predicted_class=label, confidence=confidence,
         probabilities=scores, calibrated=calibrated, model=model.name, version=model.version,
@@ -333,7 +353,7 @@ def analysis(analysis_id: UUID):
 def history(limit: int = Query(25, ge=1, le=100)):
     with closing(connect()) as db:
         rows = db.execute("SELECT result FROM analyses ORDER BY rowid DESC LIMIT ?", (limit,)).fetchall()
-    return [json.loads(row[0]) for row in rows]
+    return [public_result(json.loads(row[0])) for row in rows]
 
 
 @app.get("/api/reports/{analysis_id}")

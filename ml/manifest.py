@@ -11,6 +11,20 @@ LABELS = {"image": ("AI-generated", "edited", "real"),
           "audio": ("real", "manipulated"), "video": ("real", "manipulated")}
 
 
+def manifest_labels(rows, modality):
+    if modality == "video" and rows and rows[0].get("protocol") == "external-video-v1":
+        return ("real", "fake")
+    return LABELS[modality]
+
+
+def align_scores(scores, labels):
+    if "fake" in labels and "manipulated" in scores:
+        return {"real": scores["real"], "fake": scores["manipulated"]}
+    if "manipulated" in labels and "fake" in scores:
+        return {"real": scores["real"], "manipulated": scores["fake"]}
+    return scores
+
+
 def image_fingerprint(image):
     pixels = list(image.convert("L").resize((9, 8)).getdata())
     bits = sum((pixels[y * 9 + x] > pixels[y * 9 + x + 1]) << (y * 8 + x)
@@ -28,8 +42,21 @@ def read_manifest(path, root, modality):
     if not rows:
         raise ValueError(f"No {modality} rows.")
     protocols = {row.get("protocol", "") for row in rows}
-    if len(protocols) != 1 or not protocols.issubset({"", "within-corpus-v1", "external-image-v1"}):
+    if len(protocols) != 1 or not protocols.issubset({"", "within-corpus-v1", "external-image-v1", "external-video-v1"}):
         raise ValueError("Manifest uses inconsistent or unsupported evaluation protocols.")
+    external_video = protocols == {"external-video-v1"}
+    if external_video and modality != "video":
+        raise ValueError("External video protocol applies to video only.")
+    if external_video:
+        development = [row for row in rows if row["split"] != "test"]
+        methods = {row["generator"].strip().casefold() for row in development}
+        corpora = {row["dataset"] for row in development}
+        for row in rows:
+            if row["dataset"] == "GenVideo-Val" and row["split"] != "test":
+                raise ValueError("GenVideo-Val is holdout-only.")
+            if (row["split"] == "test" and row["label"] == "fake"
+                    and row["dataset"] in corpora and row["generator"].strip().casefold() in methods):
+                raise ValueError("Each fake holdout needs an external corpus or an unseen generator/method.")
     within_corpus = protocols == {"within-corpus-v1"}
     if "external-image-v1" in protocols:
         development = {row["dataset"] for row in rows if row["split"] != "test"}
@@ -40,7 +67,7 @@ def read_manifest(path, root, modality):
     hashes = {}
     fingerprints = defaultdict(list)
     for row in rows:
-        if row["split"] not in {"train", "validation", "test"} or row["label"] not in LABELS[modality]:
+        if row["split"] not in {"train", "validation", "test"} or row["label"] not in manifest_labels(rows, modality):
             raise ValueError(f"Invalid split or label for {row['path']}")
         if not all(row[column].strip() for column in ("group", "source", "dataset")):
             raise ValueError("Every row requires a group, source, and dataset identifier.")
@@ -71,6 +98,6 @@ def read_manifest(path, root, modality):
                 continue
             splits = occurrences.setdefault((column, value), set())
             splits.add(row["split"])
-            if len(splits) > 1 and (column != "generator" or ("test" in splits and not within_corpus)):
+            if len(splits) > 1 and (column != "generator" or ("test" in splits and not within_corpus and not external_video)):
                 raise ValueError(f"{column} {value!r} leaks across splits: {sorted(splits)}")
     return rows
