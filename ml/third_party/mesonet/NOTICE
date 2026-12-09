@@ -1,0 +1,3 @@
+Adapted from SCLBD/DeepfakeBench at f188b1c105465e2e5377eb536a95022ae0e4522d.
+Removed the DeepfakeBench registry import and decorators to run standalone.
+License and upstream attribution are present in this directory.

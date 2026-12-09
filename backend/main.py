@@ -33,8 +33,8 @@ class Model:
 
 MODELS = {
     "image": Model("image_model_3class_v2.pth", "ResNet18 image classifier", "legacy-contract", "Three-class image score. Spatial localization is unavailable."),
-    "audio": Model("best_model.onnx", "Windowed speech ONNX classifier", "legacy-contract", "Intended for speech. Window scores are experimental and energy screening cannot establish speech presence."),
-    "video": Model("video_resnet_gru.pth", "ResNet18 + GRU video baseline", "1", "Samples up to 16 frames. Timeline scores lack independent timestamp-level validation. Audio is excluded."),
+    "audio": Model("AASIST.pth", "AASIST speech anti-spoofing", "a04c986", "Speech only. Window aggregation and energy screening are application additions."),
+    "video": Model("meso4Incep_best.pth", "DeepfakeBench MesoInception4", "v1.0.1", "Noncommercial face-forgery model. Frontal faces are required. General synthetic video and audio are outside this model’s scope."),
 }
 TYPES = {
     "image": {"image/jpeg", "image/png", "image/webp"},
@@ -148,6 +148,12 @@ def score_file(path, media, checkpoint):
             return predict_image(image, checkpoint)["probabilities"], [], []
     duration = probe(path, media)
     require_checkpoint(checkpoint)
+    if media == "audio" and checkpoint.name == "AASIST.pth":
+        from ml.forensics import predict_speech
+        return predict_speech(path, checkpoint)
+    if media == "video" and checkpoint.name == "meso4Incep_best.pth":
+        from ml.forensics import predict_faces
+        return predict_faces(path, duration, checkpoint)
     if media == "audio":
         from audio_predictor import predict_audio
         result = predict_audio(path, checkpoint)

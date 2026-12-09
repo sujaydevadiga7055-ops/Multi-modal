@@ -9,3 +9,4 @@ numpy>=2.2,<3
 Pillow>=11.2,<14
 scikit-learn>=1.7,<2
 matplotlib>=3.10,<4
+opencv-python-headless>=4.11,<5
