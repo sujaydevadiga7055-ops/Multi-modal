@@ -65,6 +65,10 @@ class Result(BaseModel):
 
 
 def model_for(media):
+    if media == "image" and os.getenv("DEEPSHIELD_IMAGE_MODEL") == "vision-fusion":
+        return Model("image_foundation.pth", "Pretrained vision forensic classifier", "1",
+                     "Coverage depends on the validated encoder combination and image sources.")
+
     if media == "image" and os.getenv("DEEPSHIELD_IMAGE_MODEL") == "fsd-pscc":
         return Model("image_fsd_pscc.json", "FSD + PSCC-Net forensic ensemble", "1",
                      "Research-use image detector. Coverage depends on the data used to fit the three-class head.")
@@ -202,6 +206,9 @@ def score_file(path, media, checkpoint):
                 raise ValueError("Use a JPEG, PNG or WebP image up to 25 megapixels.")
             image.load()
             require_checkpoint(checkpoint)
+            if checkpoint.name == "image_foundation.pth":
+                from ml.image_foundation import predict
+                return predict(image, checkpoint), [], []
             if checkpoint.name == "image_fsd_pscc.json":
                 from ml.image_ensemble import predict
                 return predict(image, checkpoint), [], []

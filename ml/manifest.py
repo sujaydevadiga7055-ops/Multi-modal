@@ -28,9 +28,14 @@ def read_manifest(path, root, modality):
     if not rows:
         raise ValueError(f"No {modality} rows.")
     protocols = {row.get("protocol", "") for row in rows}
-    if len(protocols) != 1 or not protocols.issubset({"", "within-corpus-v1"}):
+    if len(protocols) != 1 or not protocols.issubset({"", "within-corpus-v1", "external-image-v1"}):
         raise ValueError("Manifest uses inconsistent or unsupported evaluation protocols.")
     within_corpus = protocols == {"within-corpus-v1"}
+    if "external-image-v1" in protocols:
+        development = {row["dataset"] for row in rows if row["split"] != "test"}
+        evaluation = {row["dataset"] for row in rows if row["split"] == "test"}
+        if modality != "image" or not development or not evaluation or development & evaluation:
+            raise ValueError("External image evaluation requires separate development and test datasets.")
     occurrences = {}
     hashes = {}
     fingerprints = defaultdict(list)

@@ -48,10 +48,8 @@ def load_package(directory, name):
     return package
 
 
-@lru_cache(maxsize=1)
-def detectors(directory):
-    fsd = load_package(directory / "fsd", "_deepshield_fsd").FSDDetector.load(directory / "weights", device="cpu")
-    fsd.config["fsd"]["max_size"] = 384
+@lru_cache(maxsize=2)
+def pscc_models(directory, device="cpu"):
     load_package(directory / "pscc", "_deepshield_pscc")
     config = import_module("_deepshield_pscc.seg_hrnet_config").get_hrnet_cfg()
     backbone = import_module("_deepshield_pscc.seg_hrnet").HighResolutionNet(config)
@@ -59,26 +57,37 @@ def detectors(directory):
     for model, filename in ((backbone, "HRNet.pth"), (head, "DetectionHead.pth")):
         state = torch.load(directory / "weights" / filename, map_location="cpu", weights_only=True)
         model.load_state_dict({key.removeprefix("module."): value for key, value in state.items()})
-        model.eval()
-    return fsd, backbone, head
+        model.to(device).eval()
+    return backbone, head
+
+
+@lru_cache(maxsize=1)
+def detectors(directory):
+    fsd = load_package(directory / "fsd", "_deepshield_fsd").FSDDetector.load(directory / "weights", device="cpu")
+    fsd.config["fsd"]["max_size"] = 384
+    return fsd, *pscc_models(directory)
+
+
+def pscc_log_odds(image, directory, device="cpu"):
+    backbone, head = pscc_models(directory.resolve(), device)
+    rgb = image.convert("RGB")
+    rgb.thumbnail((640, 640), Image.Resampling.LANCZOS)
+    values = torch.from_numpy(np.asarray(rgb).copy()).permute(2, 0, 1).float().div_(255).unsqueeze(0)
+    values = pad(values, (0, (-rgb.width) % 32, 0, (-rgb.height) % 32), mode="replicate")
+    with torch.inference_mode():
+        logits = head(backbone(values.to(device)))[0].double()
+    return float(logits[1] - logits[0])
 
 
 def features(image, directory):
     if min(image.size) < 32 or max(image.size) > 10 * min(image.size):
         raise ValueError("Image forensic evidence requires both dimensions >= 32 and an aspect ratio <= 10:1.")
-    fsd, backbone, head = detectors(directory.resolve())
+    fsd, _, _ = detectors(directory.resolve())
     rgb = image.convert("RGB")
-    # Bound PSCC's native-resolution backbone memory. This adaptation is used consistently for scoring and fitting.
     rgb.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
-    fsd_input = rgb.copy()
-    rgb.thumbnail((640, 640), Image.Resampling.LANCZOS)
-    values = torch.from_numpy(np.asarray(rgb).copy()).permute(2, 0, 1).float().div_(255).unsqueeze(0)
-    values = pad(values, (0, (-rgb.width) % 32, 0, (-rgb.height) % 32), mode="replicate")
-    with torch.inference_mode():
-        with FSD_LOCK:
-            generated = fsd.score(fsd_input)
-        logits = head(backbone(values))[0].double()
-    evidence = np.array([-float(generated.z_score), float(logits[1] - logits[0])])
+    with torch.inference_mode(), FSD_LOCK:
+        generated = fsd.score(rgb)
+    evidence = np.array([-float(generated.z_score), pscc_log_odds(rgb, directory)])
     if not np.isfinite(evidence).all():
         raise ValueError("Forensic detector produced invalid image evidence.")
     return evidence

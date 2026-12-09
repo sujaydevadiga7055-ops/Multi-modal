@@ -35,22 +35,23 @@ def unpack(archive, upstream_prefix, destination, members):
             target.write_bytes(data)
 
 
-def install(directory):
+def install(directory, pscc_only=False):
     archives = directory / "source"
     fsd_repo = "ductai199x/Forensic-Self-Descriptions-CVPR25"
     pscc_repo = "proteus1991/PSCC-Net"
-    fetch_verified("fsd.zip", f"https://codeload.github.com/{fsd_repo}/zip/{FSD_REV}",
-                   "88243b0d182ecbbd97c3e2fe3a71cde817f285e90608c0cb2b1094d031c64794", archives)
+    if not pscc_only:
+        fetch_verified("fsd.zip", f"https://codeload.github.com/{fsd_repo}/zip/{FSD_REV}",
+                       "88243b0d182ecbbd97c3e2fe3a71cde817f285e90608c0cb2b1094d031c64794", archives)
+        unpack(archives / "fsd.zip", f"Forensic-Self-Descriptions-CVPR25-{FSD_REV}", directory / "fsd",
+               ["LICENSE", *(f"fsd/{name}.py" for name in ("__init__", "detector", "fre", "gmm", "projection",
+                                                         "fsd_computation", "attribution", "weights"))])
+        for filename, digest in FSD_WEIGHTS.items():
+            fetch_verified(filename, f"https://github.com/{fsd_repo}/releases/download/v1.2.0/{filename}",
+                           digest, directory / "weights")
     fetch_verified("pscc.zip", f"https://codeload.github.com/{pscc_repo}/zip/{PSCC_REV}",
                    "817d699d74b216b40b9d568798b0f312e91961c3a2867863e33818b9a4803aec", archives)
-    unpack(archives / "fsd.zip", f"Forensic-Self-Descriptions-CVPR25-{FSD_REV}", directory / "fsd",
-           ["LICENSE", *(f"fsd/{name}.py" for name in ("__init__", "detector", "fre", "gmm", "projection",
-                                                     "fsd_computation", "attribution", "weights"))])
     unpack(archives / "pscc.zip", f"PSCC-Net-{PSCC_REV}", directory / "pscc",
            ["LICENSE", "models/seg_hrnet.py", "models/seg_hrnet_config.py", "models/detection_head.py"])
-    for filename, digest in FSD_WEIGHTS.items():
-        fetch_verified(filename, f"https://github.com/{fsd_repo}/releases/download/v1.2.0/{filename}",
-                       digest, directory / "weights")
     for filename, digest in PSCC_WEIGHTS.items():
         name = Path(filename).stem
         fetch_verified(filename, f"https://raw.githubusercontent.com/{pscc_repo}/{PSCC_REV}/checkpoint/{name}_checkpoint/{filename}",
@@ -62,7 +63,8 @@ if __name__ == "__main__":
     parser.add_argument("--directory", type=Path, default=Path("models/image_forensics"))
     parser.add_argument("--accept-fsd-noncommercial", action="store_true",
                         help="Accept the upstream FSD CC BY-NC-SA 4.0 license.")
+    parser.add_argument("--pscc-only", action="store_true", help="Install only MIT-licensed PSCC-Net.")
     args = parser.parse_args()
-    if not args.accept_fsd_noncommercial:
+    if not args.pscc_only and not args.accept_fsd_noncommercial:
         parser.error("FSD uses CC BY-NC-SA 4.0. Use --accept-fsd-noncommercial for licensed research use.")
-    install(args.directory)
+    install(args.directory, args.pscc_only)

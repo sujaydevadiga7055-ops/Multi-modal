@@ -1,0 +1,32 @@
+# Kaggle image fusion
+
+Open [image_training.ipynb](../notebooks/image_training.ipynb) on Kaggle. Select **GPU T4 x2** and enable **Internet** in Session options. The notebook uses one GPU, freezes both vision encoders, extracts CUDA FP16 features, and trains small class-balanced probes and a fusion head with mixed precision. PSCC-Net scores full-frame manipulation evidence. ResNet-18 is trained on the same manifest as a baseline.
+
+## Inputs
+
+| Purpose | Source | Expected layout |
+| --- | --- | --- |
+| Development | [CIFAKE on Kaggle](https://www.kaggle.com/datasets/birdy654/cifake-real-and-ai-generated-synthetic-images) | Published `train/REAL`, `train/FAKE`, `test/REAL`, and `test/FAKE` folders. The generated training examples are from Stable Diffusion 1.4. |
+| Development | [CASIA mirror on Kaggle](https://www.kaggle.com/datasets/sophatvathana/casia-dataset) | An explicitly named `CASIA2` (or `CASIA2.0` / `CASIA v2`) directory containing both `Au` and `Tp`. CASIA1 is rejected. Keep original filenames so the notebook can group each edited image with its recoverable parent sources. |
+| External holdout | [GenImage](https://github.com/GenImage-Dataset/GenImage) | Attach an authorized copy as a private Kaggle input. Use one or more named ADM, BigGAN, GLIDE, Midjourney or VQDM `val/ai` and `val/nature` folders. Corresponding `val/1_fake` and `val/0_real` mirrors are supported. |
+| External holdout | [COVERAGE](https://github.com/wenbihan/coverage) | Attach an authorized copy containing `image/N.tif` and `image/Nt.tif` pairs, representing originals and copy-move manipulations. |
+
+Set both `GENIMAGE` and `COVERAGE` in the notebook to use the external holdout. Otherwise it uses the CIFAKE published test split and a CASIA2 source-grouped test fold. That default test is within-corpus. External sources replace these test folds and never enter training or validation. Exact content matches and cross-split perceptual near-duplicates are filtered. The difference hash cannot establish complete lineage. ImageNet and other encoder pretraining corpora may overlap with public benchmark images. COVERAGE also appeared in upstream PSCC-Net evaluations. Treat this as independent of **local classifier fitting**, with those provenance limits.
+
+## Models and selection
+
+- [CLIP ViT-L/14](https://huggingface.co/openai/clip-vit-large-patch14) provides pretrained visual features. [DINOv2 Base](https://huggingface.co/facebook/dinov2-base) provides independent self-supervised visual features. Both receive three-class probes learned on the local labels.
+- [PSCC-Net](https://github.com/proteus1991/PSCC-Net/tree/53e5ff77d8dc5feddda060cd085f9b765761f816) uses verified MIT-licensed manipulation detection weights. Its log-odds are one input to the fusion head. The existing research-only FSD route can still run separately.
+- The fused MLP learns a classifier over standardized CLIP, DINOv2 and PSCC-Net features. The feature statistics come from training rows. Head selection uses validation balanced accuracy. The validation comparison records every candidate on the **same** split. The final test scores the selected model and ResNet-18 with validation-only calibration. Set `EVALUATE_ALL_CANDIDATES=True` to score every frozen candidate after the winner has been selected. This costs additional GPU time. The image class called `edited` in the API is the manipulated-image class.
+
+The notebook stores its best weights and latest optimizer/precision state for every candidate and the baseline. It caches features locally and records resolved encoder revisions and file hashes. Save short completed Kaggle versions and attach their output directories for resume. Set `EPOCHS_PER_VERSION=0` and `FINAL_EVALUATION=True` when the comparison is locked. Retuning after reading the results requires another untouched holdout.
+
+An accuracy above 90% on one small or within-corpus holdout is insufficient for generalization. Report per-class recall, class support, and abstention coverage. Source or format cues can separate datasets more easily than actual forensic artifacts. Expect tougher performance on new generators, benign edits, novel cameras and manipulated images from unrelated sources.
+
+## Deploy the validation winner
+
+The export contains weights, their calibration sidecar, the comparison, and holdout reports. A ResNet winner uses `image_model_3class_v2.pth` with the original adapter. An encoder or fusion winner uses `image_foundation.pth`. Install `requirements-image-fusion.txt` in the backend Python environment, extract `image_fusion_assets/` beside the checkpoint, set `DEEPSHIELD_IMAGE_MODEL=vision-fusion`, and restart FastAPI. It verifies the artifact hashes before scoring. The JSON response and frontend contract are unchanged.
+
+## Verification limits
+
+The available PSCC-Net model comes from a verified upstream release. Cloud blocked requests to the public OpenAI CLIP and DINOv2 checkpoint hosts and has no T4, so local smoke results are software-only. Use the full foundation checkpoints on Kaggle to obtain a measured common-split comparison. No 90% result or validated winner has been published from fixture runs.

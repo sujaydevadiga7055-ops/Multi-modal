@@ -37,3 +37,30 @@ def test_asvspoof_uses_nested_official_protocol(tmp_path):
     assert [row["split"] for row in rows] == ["train", "validation", "test"]
     assert rows[2]["path"] == release / "ASVspoof2019_LA_eval" / "flac" / "LA_2.flac"
     assert rows[2]["generator"] == "A03"
+
+
+def test_image_training_selects_only_explicit_casia2(tmp_path):
+    import pytest
+    from ml.kaggle_data import select_casia2
+
+    for folder in ("CASIA1/Au", "CASIA1/Tp", "other/Au", "other/Tp"):
+        (tmp_path / folder).mkdir(parents=True)
+    with pytest.raises(ValueError, match="explicit CASIA2"):
+        select_casia2(tmp_path)
+    for folder in ("release/CASIA2/Au", "release/CASIA2/Tp"):
+        (tmp_path / folder).mkdir(parents=True)
+    assert select_casia2(tmp_path) == tmp_path / "release/CASIA2"
+
+
+def test_external_image_holdout_requires_distinct_datasets(tmp_path):
+    import pytest
+    from ml.manifest import read_manifest
+
+    manifest = tmp_path / "manifest.csv"
+    manifest.write_text(
+        "path,modality,label,split,group,source,generator,dataset,protocol\n"
+        "a.png,image,real,train,a,a,,CASIA-v2,external-image-v1\n"
+        "b.png,image,real,test,b,b,,CASIA-v2,external-image-v1\n"
+    )
+    with pytest.raises(ValueError, match="separate development and test datasets"):
+        read_manifest(manifest, tmp_path, "image")

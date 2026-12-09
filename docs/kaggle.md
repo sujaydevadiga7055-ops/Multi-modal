@@ -2,6 +2,8 @@
 
 Import the notebook for the modality you want to train. Open **Session options** and select **GPU T4 x2** or **GPU P100**, depending on availability. The notebooks use one CUDA device. Enable **Internet** for GitHub, PyPI and the official weight downloads. Kaggle account verification, competition rule acceptance and a remaining free GPU quota can be required. No paid service is used by these workflows.
 
+For image model selection, external GenImage/COVERAGE evaluation, and the fusion export, follow the [image fusion guide](image-fusion.md). The audio and video workflows below are unchanged.
+
 ## Attach these exact inputs
 
 | Notebook | Kaggle input | Expected files and holdout |
@@ -29,7 +31,7 @@ The notebooks reuse Kaggle's CUDA PyTorch and torchvision. CUDA training uses FP
 
 | Modality | File | API selection |
 | --- | --- | --- |
-| Image | `image_model_3class_v2.pth` | Default image adapter |
+| Image | `image_model_3class_v2.pth` or `image_foundation.pth` | Default adapter for ResNet-18 or `DEEPSHIELD_IMAGE_MODEL=vision-fusion` for a winning probe/fusion |
 | Audio | `AASIST.pth` | Default audio adapter |
 | Video | `video_r3d18.pth` | `DEEPSHIELD_VIDEO_MODEL=r3d` |
 

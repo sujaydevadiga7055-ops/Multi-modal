@@ -45,6 +45,20 @@ def fold(rows, seed, partitions):
         raise ValueError("Training partition is missing a class.")
 
 
+def select_casia2(directory):
+    version_two = {"casia2", "casia20", "casiav2", "casiav20"}
+    candidates = []
+    for path in (directory, *directory.rglob("*")):
+        if not path.is_dir() or re.sub(r"[^a-z0-9]", "", path.name.casefold()) not in version_two:
+            continue
+        children = {child.name.casefold() for child in path.iterdir() if child.is_dir()}
+        if {"au", "tp"}.issubset(children):
+            candidates.append(path)
+    if len(candidates) != 1:
+        raise ValueError(f"Select exactly one explicit CASIA2 directory containing Au and Tp under {directory}.")
+    return candidates[0]
+
+
 def image_rows(cifake, casia, seed):
     # The official CIFAKE partition reserves its published test set.
     items = []
@@ -66,16 +80,9 @@ def image_rows(cifake, casia, seed):
         groups[key] = root(groups[key])
         return groups[key]
 
-    casia_roots = [p.parent for p in casia.rglob("*")
-                   if p.is_dir() and p.name.casefold() == "au"
-                   and any(peer.is_dir() and peer.name.casefold() == "tp" for peer in p.parent.iterdir())]
-    version_two = [p for p in casia_roots if re.sub(r"[^a-z0-9]", "", p.name.casefold())
-                   in {"casia2", "casia20", "casiav2", "casiav20"}]
-    roots = version_two or casia_roots
-    if len(roots) != 1:
-        raise ValueError(f"Expected a single CASIA v2 directory with Au and Tp under {casia}.")
+    casia2 = select_casia2(casia)
     records = []
-    for path in sorted(roots[0].rglob("*")):
+    for path in sorted(casia2.rglob("*")):
         if path.suffix.lower() not in SUFFIXES or path.parent.name.casefold() not in {"au", "tp"}:
             continue
         label = "real" if path.parent.name.casefold() == "au" else "edited"
@@ -96,6 +103,47 @@ def image_rows(cifake, casia, seed):
                     for p, label, key in records]
     fold(manipulation, seed, ("validation", "test"))
     return items + manipulation
+
+
+def external_image_rows(genimage, coverage):
+    """Read GenImage generator validation folders and authentic/tampered COVERAGE pairs."""
+    output = []
+    # Published GenImage layout uses val/ai and val/nature. Some mirrors rename these folders.
+    aliases = (("nature", "ai"), ("0_real", "1_fake"))
+    for folder in sorted(genimage.rglob("val")):
+        generator = folder.parent.name.casefold()
+        # Admit documented non-Stable-Diffusion families only. Folder names must identify the source.
+        family = next((name for name in ("biggan", "glide", "adm", "vqdm", "midjourney") if name in generator), None)
+        if family is None:
+            continue
+        pair = next(((real, fake) for real, fake in aliases
+                     if (folder / real).is_dir() and (folder / fake).is_dir()), None)
+        if pair is None:
+            continue
+        for subdirectory, label in zip(pair, ("real", "AI-generated")):
+            for item in sorted((folder / subdirectory).rglob("*")):
+                if item.is_file() and item.suffix.lower() in SUFFIXES:
+                    group = f"genimage:{item.relative_to(genimage)}"
+                    output.append(row(item, "image", label, group,
+                                      f"genimage:{family}" if label != "real" else "", "GenImage-external", "test"))
+    if not output:
+        raise ValueError("Attach GenImage with a named ADM, BigGAN, GLIDE, Midjourney, or VQDM val split.")
+    matches = defaultdict(dict)
+    for item in sorted(coverage.rglob("*")):
+        match = re.fullmatch(r"(\d+)(t?)", item.stem.casefold())
+        if item.suffix.lower() in {".tif", ".tiff"} and match and item.is_file() and item.parent.name.casefold() == "image":
+            key, tampered = match.groups()
+            matches[(item.parent, key)][bool(tampered)] = item
+    pairs = [(key, pair) for (_, key), pair in matches.items() if len(pair) == 2]
+    if not pairs or len(pairs) != len({key for key, _ in pairs}):
+        raise ValueError("COVERAGE requires one unambiguous image/ directory with paired N.tif and Nt.tif images.")
+    for key, pair in pairs:
+        for tampered, item in pair.items():
+            output.append(row(item, "image", "edited" if tampered else "real", f"coverage:{key}",
+                              "COVERAGE-copy-move" if tampered else "", "COVERAGE-external", "test"))
+    if {item["label"] for item in output} != set(LABELS["image"]):
+        raise ValueError("The external holdout must include all three image labels.")
+    return output
 
 
 def audio_rows(directory):
@@ -157,7 +205,7 @@ def selected(rows, args):
         yield from items[:limits[split] or None]
 
 
-def normalize_images(rows, work):
+def normalize_images(rows, work, image_size=224):
     """Keep the predetermined test fold and drop near duplicates from development folds."""
     fingerprints = defaultdict(list)
     seen = set()
@@ -167,11 +215,15 @@ def normalize_images(rows, work):
         path = item["path"]
         try:
             with Image.open(path) as source:
-                image = source.convert("RGB").resize((224, 224), Image.Resampling.BILINEAR)
+                image = source.convert("RGB")
+                if image_size == 224:
+                    image = image.resize((224, 224), Image.Resampling.BILINEAR)
+                else:
+                    image.thumbnail((image_size, image_size), Image.Resampling.LANCZOS)
         except (UnidentifiedImageError, OSError):
             print(f"Dropped unreadable image {path.name}")
             continue
-        digest = hashlib.sha256(image.tobytes()).hexdigest()
+        digest = hashlib.sha256(str(image.size).encode() + image.tobytes()).hexdigest()
         bits, keys = image_fingerprint(image)
         if digest in seen or any(other_split != item["split"] and (bits ^ other).bit_count() <= 4
                                  for key in keys for other, other_split in fingerprints[key]):
@@ -189,13 +241,18 @@ def prepare(args):
     args.output.mkdir(parents=True, exist_ok=True)
     if args.modality == "image":
         items = image_rows(args.input, args.casia, args.seed)
+        if args.genimage and args.coverage:
+            items = [item for item in items if item["split"] != "test"]
+            items.extend(external_image_rows(args.genimage, args.coverage))
+            for item in items:
+                item["protocol"] = "external-image-v1"
     elif args.modality == "audio":
         items = audio_rows(args.input)
     else:
         items = video_rows(args.input, args.output, args.seed)
     rows = list(selected(items, args))
     if args.modality == "image":
-        rows = list(normalize_images(rows, args.output))
+        rows = list(normalize_images(rows, args.output, args.image_size))
     root = args.root.resolve()
     for item in rows:
         item["path"] = str(item["path"].resolve().relative_to(root))
@@ -218,6 +275,9 @@ if __name__ == "__main__":
     parser.add_argument("modality", choices=LABELS)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--casia", type=Path)
+    parser.add_argument("--genimage", type=Path)
+    parser.add_argument("--coverage", type=Path)
+    parser.add_argument("--image-size", type=int, choices=(224, 640), default=224)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=42)
@@ -225,6 +285,8 @@ if __name__ == "__main__":
     parser.add_argument("--validation-cap", type=int, default=0)
     parser.add_argument("--test-cap", type=int, default=0)
     options = parser.parse_args()
+    if bool(options.genimage) != bool(options.coverage) or ((options.genimage or options.coverage) and options.modality != "image"):
+        parser.error("An external three-class image holdout requires both --genimage and --coverage.")
     if options.modality == "image" and options.casia is None:
         parser.error("Image requires --casia in addition to the CIFAKE --input.")
     if min(options.train_cap, options.validation_cap, options.test_cap) < 0:
