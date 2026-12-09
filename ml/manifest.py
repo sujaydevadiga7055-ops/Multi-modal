@@ -1,0 +1,61 @@
+"""Validate curated media manifests before training or independent evaluation."""
+import csv
+import hashlib
+from pathlib import Path
+
+from PIL import Image
+
+REQUIRED = {"path", "modality", "label", "split", "group", "source", "generator", "dataset"}
+LABELS = {"image": ("AI-generated", "edited", "real"),
+          "audio": ("real", "manipulated"), "video": ("real", "manipulated")}
+
+
+def read_manifest(path, root, modality):
+    root = Path(root).resolve()
+    with Path(path).open(newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream)
+        if not REQUIRED.issubset(reader.fieldnames or ()):
+            raise ValueError(f"Manifest columns required: {', '.join(sorted(REQUIRED))}")
+        rows = [row for row in reader if row["modality"] == modality]
+    if not rows:
+        raise ValueError(f"No {modality} rows.")
+    occurrences = {}
+    hashes = {}
+    fingerprints = {}
+    for row in rows:
+        if row["split"] not in {"train", "validation", "test"} or row["label"] not in LABELS[modality]:
+            raise ValueError(f"Invalid split or label for {row['path']}")
+        if not all(row[column].strip() for column in ("group", "source", "dataset")):
+            raise ValueError("Every row requires a group, source, and dataset identifier.")
+        if row["label"] in {"AI-generated", "manipulated"} and not row["generator"].strip():
+            raise ValueError("Synthetic or manipulated rows require a generator or method identifier.")
+        target = (root / row["path"]).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            raise ValueError(f"Invalid media path: {row['path']}")
+        row["resolved"] = target
+        with target.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest in hashes:
+            raise ValueError(f"Duplicate file content: {row['path']} and {hashes[digest]}")
+        hashes[digest] = row["path"]
+        if modality == "image":
+            with Image.open(target) as image:
+                pixels = list(image.convert("L").resize((9, 8)).getdata())
+            bits = sum((pixels[y * 9 + x] > pixels[y * 9 + x + 1]) << (y * 8 + x)
+                       for y in range(8) for x in range(8))
+            # Five disjoint blocks guarantee a shared block within Hamming distance four.
+            block_keys = [(index, (bits >> (13 * index)) & 8191) for index in range(5)]
+            for key in block_keys:
+                for previous_bits, split, name in fingerprints.get(key, []):
+                    if row["split"] != split and (previous_bits ^ bits).bit_count() <= 4:
+                        raise ValueError(f"Review possible cross-split near duplicate: {row['path']} and {name}")
+                fingerprints.setdefault(key, []).append((bits, row["split"], row["path"]))
+        for column in ("group", "source", "generator"):
+            value = row[column].strip().casefold()
+            if not value:
+                continue
+            splits = occurrences.setdefault((column, value), set())
+            splits.add(row["split"])
+            if len(splits) > 1 and (column != "generator" or "test" in splits):
+                raise ValueError(f"{column} {value!r} leaks across splits: {sorted(splits)}")
+    return rows

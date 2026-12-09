@@ -1,6 +1,7 @@
 """Local-first media analysis API. Uploaded bytes are transient."""
 from contextlib import closing
 from dataclasses import dataclass
+from functools import lru_cache
 import json
 import math
 import os
@@ -77,27 +78,35 @@ def artifact(model):
     return Path(os.getenv("DEEPSHIELD_MODEL_DIR", "models")) / model.file
 
 
-@app.middleware("http")
-async def bound_uploads(request, call_next):
-    if request.method != "POST" or not request.url.path.startswith("/api/analyze/"):
-        return await call_next(request)
-    maximum = int(os.getenv("DEEPSHIELD_MAX_BYTES", "52428800")) + 64 * 1024
-    announced = request.headers.get("content-length")
-    if announced and (not announced.isdecimal() or int(announced) > maximum):
-        return JSONResponse({"detail": "Upload exceeds the configured size limit."}, status_code=413)
-    receive = request.receive
-    received = 0
+class UploadLimitMiddleware:
+    def __init__(self, app):
+        self.app = app
 
-    async def limited_receive():
-        nonlocal received
-        message = await receive()
-        received += len(message.get("body", b""))
-        if received > maximum:
-            raise HTTPException(413, "Upload exceeds the configured size limit.")
-        return message
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] != "http" or scope["method"] != "POST"
+                or not scope["path"].startswith("/api/analyze/")):
+            await self.app(scope, receive, send)
+            return
+        maximum = int(os.getenv("DEEPSHIELD_MAX_BYTES", "52428800")) + 64 * 1024
+        announced = dict(scope["headers"]).get(b"content-length")
+        if announced and (not announced.isdigit() or int(announced) > maximum):
+            response = JSONResponse({"detail": "Upload exceeds the configured size limit."}, status_code=413)
+            await response(scope, receive, send)
+            return
+        received = 0
 
-    from starlette.requests import Request
-    return await call_next(Request(request.scope, receive=limited_receive))
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > maximum:
+                raise HTTPException(413, "Upload exceeds the configured size limit.")
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
+app.add_middleware(UploadLimitMiddleware)
 
 
 def models_status():
@@ -201,6 +210,12 @@ def score_file(path, media, checkpoint):
     return scores, timeline, [f"Scored {len(timeline)} sampled frames."]
 
 
+@lru_cache(maxsize=6)
+def load_calibration(path, checkpoint):
+    from ml.calibration import from_file
+    return from_file(path, checkpoint)
+
+
 def require_checkpoint(path):
     if not path.is_file():
         raise HTTPException(503, f"Model checkpoint unavailable. Install {path.name} and restart DeepShield AI.")
@@ -242,17 +257,31 @@ def analyze(media: Media, file: UploadFile = File(...)):
 
     if any(not math.isfinite(score) or not 0 <= score <= 1 for score in scores.values()):
         raise HTTPException(503, "The model returned invalid scores.")
+    calibrated = False
+    threshold = 0.65
+    score_limitation = "Scores are uncalibrated. The 0.65 abstention threshold is provisional."
+    checkpoint = artifact(model)
+    sidecar = checkpoint.with_name(f"{checkpoint.name}.calibration.json")
+    if sidecar.is_file():
+        try:
+            from ml.calibration import apply_temperature
+            temperature, threshold = load_calibration(sidecar, checkpoint)
+            scores = apply_temperature(scores, temperature)
+            calibrated = bool(scores)
+            score_limitation = "File scores use validation-fitted calibration. Timeline scores are uncalibrated."
+        except (KeyError, OSError, ValueError) as exc:
+            raise HTTPException(503, "The model calibration file is invalid.") from exc
     label = max(scores, key=scores.__getitem__) if scores else "inconclusive"
     confidence = scores.get(label)
-    if confidence is None or confidence < 0.65:
+    if confidence is None or confidence < threshold:
         label = "inconclusive"
     result = Result(
         id=uuid4(), media=media, predicted_class=label, confidence=confidence,
-        probabilities=scores, calibrated=False, model=model.name, version=model.version,
+        probabilities=scores, calibrated=calibrated, model=model.name, version=model.version,
         processing_ms=round((perf_counter() - start) * 1000, 2), findings=findings,
         timeline=timeline, limitations=[
             model.limit,
-            "Scores are uncalibrated. The 0.65 abstention threshold is provisional.",
+            score_limitation,
             "Probabilistic forensic analysis cannot establish authenticity on its own.",
         ],
     )
