@@ -10,9 +10,11 @@ import torch
 
 from ml.third_party.aasist.architecture import Model as AASIST
 from ml.third_party.mesonet.architecture import MesoInception4
+from ml.third_party.mesonet.xception import Xception
 
 AUDIO_WINDOW = 64600
 AUDIO_RATE = 16000
+AUDIO_CLASSES = ("manipulated", "real")
 VIDEO_FRAMES = 32
 VIDEO_SIZE = 384
 
@@ -25,7 +27,7 @@ def audio_model(checkpoint):
     return model.eval()
 
 
-def predict_speech(path, checkpoint):
+def decode_audio(path):
     decoded = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-protocol_whitelist", "file",
          "-i", str(path), "-map", "0:a:0", "-t", "180", "-ac", "1", "-ar", str(AUDIO_RATE),
@@ -34,32 +36,45 @@ def predict_speech(path, checkpoint):
     waveform = np.frombuffer(decoded.stdout, dtype="<f4")
     if decoded.returncode or not len(waveform):
         raise ValueError("Audio stream could not be decoded.")
+    return waveform
+
+
+def audio_windows(waveform):
     last = max(0, len(waveform) - AUDIO_WINDOW)
     offsets = list(range(0, last + 1, AUDIO_WINDOW // 2))
     if offsets[-1] != last:
         offsets.append(last)
-    windows = []
-    model = audio_model(checkpoint)
+    for offset in offsets:
+        chunk = waveform[offset:offset + AUDIO_WINDOW]
+        if len(chunk) >= AUDIO_RATE // 2 and np.sqrt(np.mean(chunk ** 2)) >= 0.001:
+            yield offset / AUDIO_RATE, np.resize(chunk, AUDIO_WINDOW)
+
+
+def score_audio_windows(windows, predict_logits, name):
+    timeline, genuine = [], []
     with torch.inference_mode():
-        for offset in offsets:
-            chunk = waveform[offset:offset + AUDIO_WINDOW]
-            if len(chunk) < AUDIO_RATE // 2 or np.sqrt(np.mean(chunk ** 2)) < 0.001:
-                continue
-            sample = torch.from_numpy(np.resize(chunk, AUDIO_WINDOW))
-            _, logits = model(sample[None])
-            windows.append({"time": round(offset / AUDIO_RATE, 3),
-                            "score": float(logits.softmax(dim=1)[0, 0])})
-    if not windows:
+        for time, sample in windows:
+            manipulated, real = predict_logits(torch.from_numpy(sample)[None]).double().softmax(dim=1)[0].tolist()
+            timeline.append({"time": round(time, 3), "score": manipulated})
+            genuine.append(real)
+    if not timeline:
         return {}, [], ["No window met the minimum duration and signal energy checks."]
-    score = float(np.median([item["score"] for item in windows]))
-    return {"real": 1 - score, "manipulated": score}, windows, [
-        f"Scored {len(windows)} overlapping speech-model windows.",
+    return {"real": float(np.median(genuine)),
+            "manipulated": float(np.median([item["score"] for item in timeline]))}, timeline, [
+        f"Scored {len(timeline)} overlapping {name} windows.",
     ]
+
+
+def predict_speech(path, checkpoint):
+    waveform = decode_audio(path)
+    model = audio_model(checkpoint)
+    return score_audio_windows(audio_windows(waveform), lambda samples: model(samples)[1], "AASIST")
 
 
 @lru_cache(maxsize=2)
 def face_model(checkpoint):
-    model = MesoInception4({"inc": 3, "num_classes": 2})
+    config = {"inc": 3, "num_classes": 2, "mode": "original", "dropout": False}
+    model = Xception(config) if Path(checkpoint).name == "xception_best.pth" else MesoInception4(config)
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
     prefix = "backbone."
     model.load_state_dict({k.removeprefix(prefix): value for k, value in state.items()})

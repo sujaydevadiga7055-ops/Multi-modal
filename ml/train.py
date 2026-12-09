@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import random
 
-import librosa
 import numpy as np
 from PIL import Image
 import torch
@@ -14,14 +13,16 @@ from torchvision import models, transforms
 
 from backend.main import MODELS, artifact, probe
 from image_predictor import build_model, transform
-from ml.forensics import AUDIO_RATE, AUDIO_WINDOW, audio_model
+from ml.forensics import AUDIO_CLASSES, AUDIO_WINDOW, audio_model, decode_audio
+from ml import temporal
 from ml.manifest import LABELS, read_manifest
 from ml.video import FRAME_COUNT, VideoClassifier, decode
 
 
 class MediaDataset(Dataset):
-    def __init__(self, rows, modality, training):
+    def __init__(self, rows, modality, training, architecture):
         self.rows, self.modality, self.training = rows, modality, training
+        self.architecture = architecture
         self.augment = transforms.Compose([transforms.RandomHorizontalFlip(), transforms.ColorJitter(brightness=.1, contrast=.1)])
 
     def __len__(self):
@@ -35,37 +36,58 @@ class MediaDataset(Dataset):
                 image = image.convert("RGB")
                 value = transform(self.augment(image) if self.training else image)
         elif self.modality == "audio":
-            waveform, _ = librosa.load(path, sr=AUDIO_RATE, mono=True, duration=180)
-            if not len(waveform):
-                raise ValueError(f"Empty waveform: {path}")
+            waveform = decode_audio(path)
             offset = random.randint(0, max(0, len(waveform) - AUDIO_WINDOW)) if self.training else 0
             value = torch.from_numpy(np.resize(waveform[offset:offset + AUDIO_WINDOW], AUDIO_WINDOW))
+        elif self.architecture == "r3d":
+            duration = probe(path, "video")
+            if self.training:
+                value = temporal.clip(path, random.uniform(0, max(0, duration - 1.125)))
+            else:
+                offsets = np.linspace(0, max(0, duration - 1.125), temporal.CLIPS)
+                value = torch.stack([temporal.clip(path, start) for start in offsets])
         else:
             value = decode(path, probe(path, "video"))
             indices = torch.linspace(0, len(value) - 1, FRAME_COUNT).round().long()
             value = value[indices]
-        labels = ("manipulated", "real") if self.modality == "audio" else LABELS[self.modality]
+        labels = AUDIO_CLASSES if self.modality == "audio" else LABELS[self.modality]
         return value, labels.index(row["label"])
 
 
-def network(modality, resume):
-    if modality == "image":
+def network(args):
+    backbone = None if args.resume else args.backbone
+    if args.architecture == "xlsr":
+        from ml.xlsr import XLSRClassifier
+        model = XLSRClassifier(backbone)
+        model.encoder.requires_grad_(False)
+        model.encoder.encoder.transformer.layers[-2:].requires_grad_(True)
+        return model
+    if args.architecture == "r3d":
+        return temporal.network(backbone)
+    if args.modality == "image":
         model = build_model()
-        if not resume:
-            base = models.resnet18(weights=models.ResNet18_Weights.DEFAULT)
+        if not args.resume:
+            base = models.resnet18(weights=None if backbone else models.ResNet18_Weights.DEFAULT)
+            if backbone:
+                base.load_state_dict(torch.load(backbone, map_location="cpu", weights_only=True))
             base.fc = model.fc
             return base
         return model
-    if modality == "audio":
-        return audio_model(artifact(MODELS["audio"]))
-    return VideoClassifier(pretrained=not resume)
+    if args.modality == "audio":
+        return audio_model(args.backbone or artifact(MODELS["audio"]))
+    return VideoClassifier(pretrained=not args.resume)
 
 
-def logits_for(model, data, modality):
+def logits_for(model, data, args):
+    if args.architecture == "r3d" and data.ndim == 6:
+        batch, clips = data.shape[:2]
+        return model(data.flatten(0, 1)).reshape(batch, clips, -1).mean(dim=1)
     logits = model(data)
-    if modality == "audio":
+    if args.architecture in {"xlsr", "r3d"}:
+        return logits
+    if args.modality == "audio":
         return logits[1]
-    if modality == "video":
+    if args.modality == "video":
         return logits.mean(dim=1)
     return logits
 
@@ -85,12 +107,12 @@ def train(args):
             rows = [row for bucket in buckets for row in random.sample(bucket, min(len(bucket), args.subset))]
         if {row["label"] for row in rows} != set(LABELS[args.modality]):
             raise ValueError(f"{split} requires examples of every class.")
-        groups[split] = MediaDataset(rows, args.modality, split == "train")
-    model = network(args.modality, args.resume).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
+        groups[split] = MediaDataset(rows, args.modality, split == "train", args.architecture)
+    model = network(args).to(device)
+    optimizer = torch.optim.AdamW((param for param in model.parameters() if param.requires_grad), lr=args.learning_rate)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", patience=1)
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
-    labels = ("manipulated", "real") if args.modality == "audio" else LABELS[args.modality]
+    labels = AUDIO_CLASSES if args.modality == "audio" else LABELS[args.modality]
     counts = [sum(row["label"] == label for row in groups["train"].rows) for label in labels]
     loss_fn = nn.CrossEntropyLoss(weight=torch.tensor([1 / count for count in counts], device=device))
     loader = DataLoader(groups["train"], batch_size=args.batch_size, shuffle=True)
@@ -99,6 +121,8 @@ def train(args):
     state_path = args.output / "resume.pth"
     if args.resume:
         saved = torch.load(state_path, map_location=device, weights_only=True)
+        if saved.get("architecture", "default") != args.architecture or saved.get("modality", args.modality) != args.modality:
+            raise ValueError("Resume checkpoint belongs to a different model.")
         model.load_state_dict(saved["model"])
         optimizer.load_state_dict(saved["optimizer"])
         scheduler.load_state_dict(saved["scheduler"])
@@ -113,7 +137,7 @@ def train(args):
         for step, (inputs, target) in enumerate(loader):
             group_size = min(args.accumulate, len(loader) - (step // args.accumulate) * args.accumulate)
             with torch.autocast(device.type, enabled=device.type == "cuda"):
-                loss = loss_fn(logits_for(model, inputs.to(device), args.modality), target.to(device))
+                loss = loss_fn(logits_for(model, inputs.to(device), args), target.to(device))
             scaler.scale(loss / group_size).backward()
             if (step + 1) % args.accumulate == 0 or step + 1 == len(loader):
                 scaler.step(optimizer)
@@ -123,7 +147,7 @@ def train(args):
         correct, totals = np.zeros(len(labels)), np.zeros(len(labels))
         with torch.inference_mode():
             for inputs, target in validation:
-                predicted = logits_for(model, inputs.to(device), args.modality).argmax(1).cpu()
+                predicted = logits_for(model, inputs.to(device), args).argmax(1).cpu()
                 for index in range(len(labels)):
                     mask = target == index
                     totals[index] += mask.sum().item()
@@ -133,7 +157,8 @@ def train(args):
         print(json.dumps({"epoch": epoch + 1, "validation_balanced_accuracy": score}), flush=True)
         if score > best:
             best, stale = score, 0
-            name = "video_resnet_gru.pth" if args.modality == "video" else MODELS[args.modality].file
+            default_name = "video_resnet_gru.pth" if args.modality == "video" else MODELS[args.modality].file
+            name = {"xlsr": "audio_xlsr.pth", "r3d": "video_r3d18.pth"}.get(args.architecture, default_name)
             pending = args.output / f"{name}.tmp"
             torch.save(model.state_dict(), pending)
             pending.replace(args.output / name)
@@ -141,7 +166,7 @@ def train(args):
             stale += 1
         pending = args.output / "resume.tmp"
         torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
-                    "scaler": scaler.state_dict(), "epoch": epoch, "best": best, "stale": stale}, pending)
+                    "scaler": scaler.state_dict(), "architecture": args.architecture, "modality": args.modality, "epoch": epoch, "best": best, "stale": stale}, pending)
         pending.replace(state_path)
         if stale >= args.patience:
             break
@@ -153,6 +178,8 @@ if __name__ == "__main__":
     cli.add_argument("manifest", type=Path)
     cli.add_argument("--root", type=Path, default=Path("datasets"))
     cli.add_argument("--output", type=Path, required=True)
+    cli.add_argument("--architecture", choices=("default", "xlsr", "r3d"), default="default")
+    cli.add_argument("--backbone", type=Path, help="Verified pretrained state dictionary.")
     cli.add_argument("--epochs", type=int, default=15)
     cli.add_argument("--batch-size", type=int, default=4)
     cli.add_argument("--accumulate", type=int, default=4)
@@ -164,4 +191,8 @@ if __name__ == "__main__":
     options = cli.parse_args()
     if min(options.epochs, options.batch_size, options.accumulate, options.patience, options.subset or 1) < 1:
         cli.error("Training counts must be positive.")
+    if options.architecture != "default":
+        required_modality = {"xlsr": "audio", "r3d": "video"}[options.architecture]
+        if options.modality != required_modality or not (options.backbone or options.resume):
+            cli.error(f"{options.architecture} requires {required_modality} and a verified --backbone or --resume.")
     train(options)

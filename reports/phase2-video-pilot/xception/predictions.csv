@@ -1,0 +1,6 @@
+path,ground_truth,prediction,dataset,generator,status,latency_ms,score_real,score_manipulated
+head-pose-face-detection-male.mp4,real,manipulated,public-repository-demo-pilot,,scored,69297.97835199998,0.20113119244575506,0.7988688075542449
+head-pose-face-detection-female.mp4,real,manipulated,public-repository-demo-pilot,,scored,54023.05334199991,0.2985641646385193,0.7014358353614807
+bolt-detection.mp4,real,inconclusive,public-repository-demo-pilot,,scored,2563.410800999918,,
+0017_fake.mp4.mp4,manipulated,manipulated,public-repository-demo-pilot,GenConViT-demo,scored,59228.85984899994,0.016604119911789894,0.9833958800882101
+0048_fake.mp4.mp4,manipulated,manipulated,public-repository-demo-pilot,GenConViT-demo,scored,54525.76966900006,0.07860654965043068,0.9213934503495693

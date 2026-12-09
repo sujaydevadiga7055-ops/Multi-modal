@@ -6,6 +6,26 @@ from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
 ASSETS = {
+    "image-resnet18": (
+        "resnet18-f37072fd.pth",
+        "https://download.pytorch.org/models/resnet18-f37072fd.pth",
+        "f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec",
+    ),
+    "audio-xlsr": (
+        "wav2vec2_xlsr_300m.pth",
+        "https://download.pytorch.org/torchaudio/models/wav2vec2_xlsr_300m.pth",
+        "2ad6f8ff9711c7acc72fbc6ffcdba6bc2582fba92c6b056d71de8a4ed77b6b22",
+    ),
+    "video-r3d": (
+        "r3d_18-b3b3357e.pth",
+        "https://download.pytorch.org/models/r3d_18-b3b3357e.pth",
+        "b3b3357ead25631ec9c57362ff2128a92d0427e01e2cd184951a44380c3f2e9d",
+    ),
+    "video-xception": (
+        "xception_best.pth",
+        "https://github.com/SCLBD/DeepfakeBench/releases/download/v1.0.1/xception_best.pth",
+        "dd61186f9ac8e99aae85982cae338b555dfaeef042f6b699e5a55cae3998ba47",
+    ),
     "audio": (
         "AASIST.pth",
         "https://raw.githubusercontent.com/clovaai/aasist/a04c9863f63d44471dde8a6abcb3b082b07cd1d1/models/weights/AASIST.pth",
@@ -25,10 +45,16 @@ ASSETS = {
 
 
 def download(modality, directory):
-    filename, url, expected = ASSETS[modality]
+    fetch_verified(*ASSETS[modality], directory)
+
+
+def fetch_verified(filename, url, expected, directory):
+    directory.mkdir(parents=True, exist_ok=True)
     target = directory / filename
     if target.is_file():
-        if hashlib.sha256(target.read_bytes()).hexdigest() == expected:
+        with target.open("rb") as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        if actual == expected:
             print(f"{target} verified")
             return
         raise ValueError(f"{target} exists with a different digest. Move it aside before retrying.")
@@ -52,14 +78,19 @@ def download(modality, directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path("models"))
+    parser.add_argument("--asset", choices=ASSETS, action="append", help="Download only the specified artifact(s).")
     parser.add_argument("--audio-only", action="store_true")
     parser.add_argument("--include-asvspoof5", action="store_true")
     parser.add_argument("--accept-video-noncommercial", action="store_true",
                         help="Include DeepfakeBench's noncommercial video checkpoint.")
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=True)
-    download("audio", args.directory)
-    if args.include_asvspoof5:
-        download("audio-asvspoof5", args.directory)
-    if args.accept_video_noncommercial and not args.audio_only:
-        download("video", args.directory)
+    selected = args.asset or ["audio"]
+    if not args.asset and args.include_asvspoof5:
+        selected.append("audio-asvspoof5")
+    if not args.asset and args.accept_video_noncommercial and not args.audio_only:
+        selected.append("video")
+    if {"video", "video-xception"} & set(selected) and not args.accept_video_noncommercial:
+        parser.error("Confirm the DeepfakeBench noncommercial license with --accept-video-noncommercial.")
+    for asset in selected:
+        download(asset, args.directory)

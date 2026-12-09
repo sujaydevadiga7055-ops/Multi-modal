@@ -65,6 +65,19 @@ class Result(BaseModel):
 
 
 def model_for(media):
+    if media == "image" and os.getenv("DEEPSHIELD_IMAGE_MODEL") == "fsd-pscc":
+        return Model("image_fsd_pscc.json", "FSD + PSCC-Net forensic ensemble", "1",
+                     "Research-use image detector. Coverage depends on the data used to fit the three-class head.")
+    if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "r3d":
+        return Model("video_r3d18.pth", "R3D-18 full-frame temporal detector", "1",
+                     "Scores contiguous clips with or without faces. Coverage depends on training data.")
+    if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "xception":
+        return Model("xception_best.pth", "DeepfakeBench Xception", "v1.0.1",
+                     "Noncommercial facial forgery model. Requires usable frontal faces.")
+    if media == "audio" and os.getenv("DEEPSHIELD_AUDIO_MODEL") == "xlsr":
+        return Model("audio_xlsr.pth", "XLS-R speech authenticity detector", "1",
+                     "Speech only. Coverage depends on training data.")
+
     if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "resnet-gru":
         return Model("video_resnet_gru.pth", "ResNet18 + temporal GRU", "1",
                      "Uses sampled full frames. Coverage depends on the training data. Audio is excluded.")
@@ -189,6 +202,9 @@ def score_file(path, media, checkpoint):
                 raise ValueError("Use a JPEG, PNG or WebP image up to 25 megapixels.")
             image.load()
             require_checkpoint(checkpoint)
+            if checkpoint.name == "image_fsd_pscc.json":
+                from ml.image_ensemble import predict
+                return predict(image, checkpoint), [], []
             from image_predictor import predict_image
             return predict_image(image, checkpoint)["probabilities"], [], []
     duration = probe(path, media)
@@ -196,7 +212,14 @@ def score_file(path, media, checkpoint):
     if media == "audio" and checkpoint.name in {"AASIST.pth", "AASIST-ASVspoof5.pth"}:
         from ml.forensics import predict_speech
         return predict_speech(path, checkpoint)
-    if media == "video" and checkpoint.name == "meso4Incep_best.pth":
+    if media == "audio" and checkpoint.name == "audio_xlsr.pth":
+        from ml.xlsr import predict
+        return predict(path, checkpoint)
+    if media == "video" and checkpoint.name == "video_r3d18.pth":
+        from ml.temporal import predict
+        scores, timeline = predict(path, duration, checkpoint)
+        return scores, timeline, [f"Scored {len(timeline)} full-frame temporal clips."]
+    if media == "video" and checkpoint.name in {"meso4Incep_best.pth", "xception_best.pth"}:
         from ml.forensics import predict_faces
         return predict_faces(path, duration, checkpoint)
     if media == "audio":
@@ -267,9 +290,10 @@ def analyze(media: Media, file: UploadFile = File(...)):
     sidecar = checkpoint.with_name(f"{checkpoint.name}.calibration.json")
     if sidecar.is_file():
         try:
-            from ml.calibration import apply_temperature
-            temperature, threshold = load_calibration(sidecar, checkpoint)
-            scores = apply_temperature(scores, temperature)
+            from ml.calibration import apply_calibration
+            calibration = load_calibration(sidecar, checkpoint)
+            threshold = calibration.threshold
+            scores = apply_calibration(scores, calibration)
             calibrated = bool(scores)
             score_limitation = "File scores use validation-fitted calibration. Timeline scores are uncalibrated."
         except (KeyError, OSError, ValueError) as exc:

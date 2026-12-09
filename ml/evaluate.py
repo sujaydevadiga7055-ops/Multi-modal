@@ -16,7 +16,7 @@ from sklearn.metrics import (ConfusionMatrixDisplay, accuracy_score, balanced_ac
 
 from backend.main import MODELS, artifact, score_file
 from ml.manifest import LABELS, read_manifest
-from ml.calibration import apply_temperature, from_file
+from ml.calibration import Calibration, apply_calibration, from_file
 from ml.robustness import stress_file
 
 
@@ -26,8 +26,8 @@ def evaluate(args):
         raise FileNotFoundError(checkpoint)
     rows = [row for row in read_manifest(args.manifest, args.root, args.modality)
             if row["split"] == "test" and (not args.dataset or row["dataset"] == args.dataset)]
-    temperature, threshold = (from_file(args.calibration, checkpoint)
-                              if args.calibration else (1.0, args.threshold))
+    calibration = from_file(args.calibration, checkpoint) if args.calibration else Calibration(threshold=args.threshold)
+    threshold = calibration.threshold
     labels = LABELS[args.modality]
     if {row["label"] for row in rows} != set(labels):
         raise ValueError("Independent evaluation requires ground-truth examples of every class.")
@@ -43,7 +43,7 @@ def evaluate(args):
         if scores and (set(scores) != set(labels) or not np.isfinite(list(scores.values())).all()):
             raise ValueError("Unexpected model classes or scores.")
         if args.calibration:
-            scores = apply_temperature(scores, temperature)
+            scores = apply_calibration(scores, calibration)
         winner = max(scores, key=scores.__getitem__) if scores else "inconclusive"
         if scores and scores[winner] < threshold:
             winner = "inconclusive"
@@ -85,7 +85,7 @@ def evaluate(args):
     report = {
         "status": "measured", "scope": args.scope, "modality": args.modality, "dataset": args.dataset or "all manifest test datasets",
         "samples": len(rows), "stress": args.stress, "checkpoint": checkpoint.name, "checkpoint_sha256": checkpoint_sha,
-        "threshold": threshold, "temperature": temperature, "accuracy": float(accuracy_score(actual, predicted)),
+        "threshold": threshold, "temperature": calibration.temperature, "binary_boundary": calibration.binary_boundary, "accuracy": float(accuracy_score(actual, predicted)),
         "balanced_accuracy": float(np.mean(recall)),
         "macro_f1": float(f1_score(actual, predicted, labels=labels, average="macro", zero_division=0)),
         "coverage": sum(pred != "inconclusive" for pred in predicted) / len(rows),
