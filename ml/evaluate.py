@@ -17,6 +17,7 @@ from sklearn.metrics import (ConfusionMatrixDisplay, accuracy_score, balanced_ac
 from backend.main import MODELS, artifact, score_file
 from ml.manifest import LABELS, read_manifest
 from ml.calibration import apply_temperature, from_file
+from ml.robustness import stress_file
 
 
 def evaluate(args):
@@ -35,7 +36,8 @@ def evaluate(args):
         start = perf_counter()
         status = "scored"
         try:
-            scores, _, _ = score_file(row["resolved"], args.modality, checkpoint)
+            with stress_file(row["resolved"], args.modality, args.stress) as sample:
+                scores, _, _ = score_file(sample, args.modality, checkpoint)
         except Exception as exc:
             scores, status = {}, f"error: {type(exc).__name__}"
         if scores and (set(scores) != set(labels) or not np.isfinite(list(scores.values())).all()):
@@ -81,8 +83,8 @@ def evaluate(args):
     with checkpoint.open("rb") as stream:
         checkpoint_sha = hashlib.file_digest(stream, "sha256").hexdigest()
     report = {
-        "status": "measured", "modality": args.modality, "dataset": args.dataset or "all manifest test datasets",
-        "samples": len(rows), "checkpoint": checkpoint.name, "checkpoint_sha256": checkpoint_sha,
+        "status": "measured", "scope": args.scope, "modality": args.modality, "dataset": args.dataset or "all manifest test datasets",
+        "samples": len(rows), "stress": args.stress, "checkpoint": checkpoint.name, "checkpoint_sha256": checkpoint_sha,
         "threshold": threshold, "temperature": temperature, "accuracy": float(accuracy_score(actual, predicted)),
         "balanced_accuracy": float(np.mean(recall)),
         "macro_f1": float(f1_score(actual, predicted, labels=labels, average="macro", zero_division=0)),
@@ -95,7 +97,7 @@ def evaluate(args):
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "metrics.json").write_text(json.dumps(report, indent=2) + "\n")
     with (args.output / "predictions.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(records[0]))
+        writer = csv.DictWriter(stream, fieldnames=list(records[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(records)
     view = ConfusionMatrixDisplay(matrix, display_labels=extended)
@@ -113,10 +115,14 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path, default=Path("datasets"))
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--dataset")
+    parser.add_argument("--stress", choices=("none", "compression", "noise"), default="none")
+    parser.add_argument("--scope", choices=("benchmark", "pilot"), default="benchmark")
     parser.add_argument("--threshold", type=float, default=0.65, choices=None)
     parser.add_argument("--calibration", type=Path)
     parser.add_argument("--output", type=Path, default=Path("reports/local"))
     args = parser.parse_args()
     if not 0 <= args.threshold <= 1:
         parser.error("--threshold must be between zero and one")
+    if args.stress == "noise" and args.modality != "audio":
+        parser.error("--stress noise applies only to audio")
     evaluate(args)

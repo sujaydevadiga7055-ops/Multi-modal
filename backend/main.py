@@ -68,6 +68,9 @@ def model_for(media):
     if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "resnet-gru":
         return Model("video_resnet_gru.pth", "ResNet18 + temporal GRU", "1",
                      "Uses sampled full frames. Coverage depends on the training data. Audio is excluded.")
+    if media == "audio" and os.getenv("DEEPSHIELD_AUDIO_MODEL") == "asvspoof5":
+        return Model("AASIST-ASVspoof5.pth", "AASIST ASVspoof5 baseline", "fe23d30",
+                     "Speech only. Window aggregation and energy screening are application additions.")
     if media == "audio" and os.getenv("DEEPSHIELD_AUDIO_MODEL") == "legacy-onnx":
         return Model("best_model.onnx", "Windowed speech ONNX classifier", "legacy-contract",
                      "Speech only. Window scores are exploratory.")
@@ -190,7 +193,7 @@ def score_file(path, media, checkpoint):
             return predict_image(image, checkpoint)["probabilities"], [], []
     duration = probe(path, media)
     require_checkpoint(checkpoint)
-    if media == "audio" and checkpoint.name == "AASIST.pth":
+    if media == "audio" and checkpoint.name in {"AASIST.pth", "AASIST-ASVspoof5.pth"}:
         from ml.forensics import predict_speech
         return predict_speech(path, checkpoint)
     if media == "video" and checkpoint.name == "meso4Incep_best.pth":

@@ -1,6 +1,7 @@
 """Validate curated media manifests before training or independent evaluation."""
 import csv
 import hashlib
+from collections import defaultdict
 from pathlib import Path
 
 from PIL import Image
@@ -21,13 +22,13 @@ def read_manifest(path, root, modality):
         raise ValueError(f"No {modality} rows.")
     occurrences = {}
     hashes = {}
-    fingerprints = {}
+    fingerprints = defaultdict(list)
     for row in rows:
         if row["split"] not in {"train", "validation", "test"} or row["label"] not in LABELS[modality]:
             raise ValueError(f"Invalid split or label for {row['path']}")
         if not all(row[column].strip() for column in ("group", "source", "dataset")):
             raise ValueError("Every row requires a group, source, and dataset identifier.")
-        if row["label"] in {"AI-generated", "manipulated"} and not row["generator"].strip():
+        if row["label"] != "real" and not row["generator"].strip():
             raise ValueError("Synthetic or manipulated rows require a generator or method identifier.")
         target = (root / row["path"]).resolve()
         if not target.is_relative_to(root) or not target.is_file():
@@ -35,6 +36,8 @@ def read_manifest(path, root, modality):
         row["resolved"] = target
         with target.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if row.get("sha256") and row["sha256"].lower() != digest:
+            raise ValueError(f"File digest differs from manifest: {row['path']}")
         if digest in hashes:
             raise ValueError(f"Duplicate file content: {row['path']} and {hashes[digest]}")
         hashes[digest] = row["path"]
@@ -49,7 +52,7 @@ def read_manifest(path, root, modality):
                 for previous_bits, split, name in fingerprints.get(key, []):
                     if row["split"] != split and (previous_bits ^ bits).bit_count() <= 4:
                         raise ValueError(f"Review possible cross-split near duplicate: {row['path']} and {name}")
-                fingerprints.setdefault(key, []).append((bits, row["split"], row["path"]))
+                fingerprints[key].append((bits, row["split"], row["path"]))
         for column in ("group", "source", "generator"):
             value = row[column].strip().casefold()
             if not value:

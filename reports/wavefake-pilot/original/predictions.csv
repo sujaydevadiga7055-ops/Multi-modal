@@ -1,0 +1,11 @@
+path,ground_truth,prediction,dataset,generator,status,latency_ms,score_real,score_manipulated
+LJ001-0001.wav,real,manipulated,WaveFake repository pilot,,scored,5065.244578999909,0.010941118001937866,0.9890588819980621
+LJ001-0001_gen.wav,manipulated,manipulated,WaveFake repository pilot,WaveFake-repository-fixture,scored,2444.7856780000166,0.008284419775009155,0.9917155802249908
+LJ001-0002.wav,real,manipulated,WaveFake repository pilot,,scored,718.4802080000736,0.000246584415435791,0.9997534155845642
+LJ001-0002_gen.wav,manipulated,manipulated,WaveFake repository pilot,WaveFake-repository-fixture,scored,679.3443099998058,0.0005226731300354004,0.9994773268699646
+LJ001-0003.wav,real,manipulated,WaveFake repository pilot,,scored,2021.7337950000456,0.00898677110671997,0.99101322889328
+LJ001-0003_gen.wav,manipulated,manipulated,WaveFake repository pilot,WaveFake-repository-fixture,scored,1844.4049059999088,0.01829776167869568,0.9817022383213043
+LJ001-0004.wav,real,manipulated,WaveFake repository pilot,,scored,979.9365670000952,0.004548519849777222,0.9954514801502228
+LJ001-0004_gen.wav,manipulated,manipulated,WaveFake repository pilot,WaveFake-repository-fixture,scored,1005.4537910000363,0.0017850100994110107,0.998214989900589
+LJ001-0005.wav,real,manipulated,WaveFake repository pilot,,scored,1850.0745389999338,0.2515079379081726,0.7484920620918274
+LJ001-0005_gen.wav,manipulated,manipulated,WaveFake repository pilot,WaveFake-repository-fixture,scored,1663.1345980001697,0.29840826988220215,0.7015917301177979

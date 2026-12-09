@@ -6,6 +6,12 @@ export const metadata: Metadata = {
   description: "Inspect image, audio, and video with local forensic models.",
 };
 
-export default function Layout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}</body></html>;
+export default function Layout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
 }

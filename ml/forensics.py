@@ -93,7 +93,7 @@ def predict_faces(path, duration, checkpoint):
     if len(crops) < 3:
         return {}, [], [f"Detected a usable frontal face in {len(crops)} of {len(frames)} frames. At least three face crops are required."]
     model = face_model(checkpoint)
-    data = torch.from_numpy(np.stack(crops)).permute(0, 3, 1, 2).float().div_(127.5).sub_(1)
+    data = torch.from_numpy(np.stack(crops)).permute(0, 3, 1, 2).contiguous().float().div_(127.5).sub_(1)
     with torch.inference_mode():
         scores = torch.cat([model(batch)[0].softmax(dim=1)[:, 1] for batch in data.split(8)]).tolist()
     aggregate = float(np.mean(scores))

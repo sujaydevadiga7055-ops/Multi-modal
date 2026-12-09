@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const app = process.env.DEEPSHIELD_E2E_URL || "http://127.0.0.1:3000";
+const sample = process.env.DEEPSHIELD_E2E_AUDIO;
+assert(
+  sample,
+  "Set DEEPSHIELD_E2E_AUDIO to a supported WAV containing speech.",
+);
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1360, height: 900 },
+    acceptDownloads: true,
+  });
+  await page.goto(app);
+  await page.getByRole("heading", { name: "Examine the evidence." }).waitFor();
+  await page.getByRole("link", { name: "Open workspace" }).click();
+  await page.getByRole("heading", { name: "Analysis dashboard" }).waitFor();
+  await page.getByRole("link", { name: "Audio analysis", exact: true }).click();
+  await page.getByRole("heading", { name: "Upload media" }).waitFor();
+  await page.locator("input[type=file]").setInputFiles(sample);
+  await page.getByRole("button", { name: "Run analysis" }).click();
+  await page.getByText("Top model score").waitFor({ timeout: 45_000 });
+  const report = page.getByRole("link", { name: "Report", exact: true });
+  const path = await report.getAttribute("href");
+  assert.match(path, /^\/api\/reports\/[a-f0-9-]+$/);
+  const downloadPromise = page.waitForEvent("download");
+  await report.click();
+  const download = await downloadPromise;
+  assert.match(download.suggestedFilename(), /^deepshield-.*\.json$/);
+  const data = await (
+    await page.request.get(new URL(path, app).toString())
+  ).json();
+  assert.equal(data.media, "audio");
+  assert.equal(typeof data.confidence, "number");
+  await page.getByRole("link", { name: "History", exact: true }).click();
+  await page
+    .getByRole("button", { name: /Audio analysis/ })
+    .first()
+    .click();
+  await page.getByRole("link", { name: "Report", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  assert.equal(
+    await page.locator(".shell").getAttribute("data-theme"),
+    "light",
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await page.getByRole("link", { name: "Image analysis", exact: true }).click();
+  await page.getByRole("heading", { name: "Image analysis" }).waitFor();
+  await page.getByText("image_model_3class_v2.pth").waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Run analysis" }).isDisabled(),
+    true,
+  );
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  console.log(
+    "Desktop upload, real inference, history, report download, light theme and mobile navigation passed.",
+  );
+} finally {
+  await browser.close();
+}
