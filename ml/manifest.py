@@ -11,6 +11,13 @@ LABELS = {"image": ("AI-generated", "edited", "real"),
           "audio": ("real", "manipulated"), "video": ("real", "manipulated")}
 
 
+def image_fingerprint(image):
+    pixels = list(image.convert("L").resize((9, 8)).getdata())
+    bits = sum((pixels[y * 9 + x] > pixels[y * 9 + x + 1]) << (y * 8 + x)
+               for y in range(8) for x in range(8))
+    return bits, [(index, (bits >> (13 * index)) & 8191) for index in range(5)]
+
+
 def read_manifest(path, root, modality):
     root = Path(root).resolve()
     with Path(path).open(newline="", encoding="utf-8-sig") as stream:
@@ -20,6 +27,10 @@ def read_manifest(path, root, modality):
         rows = [row for row in reader if row["modality"] == modality]
     if not rows:
         raise ValueError(f"No {modality} rows.")
+    protocols = {row.get("protocol", "") for row in rows}
+    if len(protocols) != 1 or not protocols.issubset({"", "within-corpus-v1"}):
+        raise ValueError("Manifest uses inconsistent or unsupported evaluation protocols.")
+    within_corpus = protocols == {"within-corpus-v1"}
     occurrences = {}
     hashes = {}
     fingerprints = defaultdict(list)
@@ -43,11 +54,7 @@ def read_manifest(path, root, modality):
         hashes[digest] = row["path"]
         if modality == "image":
             with Image.open(target) as image:
-                pixels = list(image.convert("L").resize((9, 8)).getdata())
-            bits = sum((pixels[y * 9 + x] > pixels[y * 9 + x + 1]) << (y * 8 + x)
-                       for y in range(8) for x in range(8))
-            # Five disjoint blocks guarantee a shared block within Hamming distance four.
-            block_keys = [(index, (bits >> (13 * index)) & 8191) for index in range(5)]
+                bits, block_keys = image_fingerprint(image)
             for key in block_keys:
                 for previous_bits, split, name in fingerprints.get(key, []):
                     if row["split"] != split and (previous_bits ^ bits).bit_count() <= 4:
@@ -59,6 +66,6 @@ def read_manifest(path, root, modality):
                 continue
             splits = occurrences.setdefault((column, value), set())
             splits.add(row["split"])
-            if len(splits) > 1 and (column != "generator" or "test" in splits):
+            if len(splits) > 1 and (column != "generator" or ("test" in splits and not within_corpus)):
                 raise ValueError(f"{column} {value!r} leaks across splits: {sorted(splits)}")
     return rows

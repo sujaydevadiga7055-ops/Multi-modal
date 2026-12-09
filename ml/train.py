@@ -1,5 +1,6 @@
 """Fine-tune media classifiers against source-disjoint manifests."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import random
@@ -109,20 +110,36 @@ def train(args):
             raise ValueError(f"{split} requires examples of every class.")
         groups[split] = MediaDataset(rows, args.modality, split == "train", args.architecture)
     model = network(args).to(device)
+    frozen = []
+    if args.freeze_early and args.architecture == "r3d":
+        frozen = [model.stem, model.layer1, model.layer2]
+    elif args.freeze_early and args.modality == "image":
+        frozen = [model.conv1, model.bn1, model.layer1, model.layer2]
+    for layer in frozen:
+        layer.requires_grad_(False)
     optimizer = torch.optim.AdamW((param for param in model.parameters() if param.requires_grad), lr=args.learning_rate)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", patience=1)
-    scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
+    mixed_precision = device.type == "cuda" and not args.fp32
+    scaler = torch.amp.GradScaler("cuda", enabled=mixed_precision)
     labels = AUDIO_CLASSES if args.modality == "audio" else LABELS[args.modality]
     counts = [sum(row["label"] == label for row in groups["train"].rows) for label in labels]
     loss_fn = nn.CrossEntropyLoss(weight=torch.tensor([1 / count for count in counts], device=device))
-    loader = DataLoader(groups["train"], batch_size=args.batch_size, shuffle=True)
-    validation = DataLoader(groups["validation"], batch_size=args.batch_size)
+    loader_args = dict(num_workers=args.workers, pin_memory=device.type == "cuda")
+    loader = DataLoader(groups["train"], batch_size=args.batch_size, shuffle=True, **loader_args)
+    validation = DataLoader(groups["validation"], batch_size=args.batch_size, **loader_args)
+    resume_settings = {
+        "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
+        "seed": args.seed, "subset": args.subset, "batch_size": args.batch_size,
+        "accumulate": args.accumulate, "freeze_early": args.freeze_early, "fp32": args.fp32,
+    }
     first_epoch, best, stale = 0, -1.0, 0
     state_path = args.output / "resume.pth"
     if args.resume:
         saved = torch.load(state_path, map_location=device, weights_only=True)
         if saved.get("architecture", "default") != args.architecture or saved.get("modality", args.modality) != args.modality:
             raise ValueError("Resume checkpoint belongs to a different model.")
+        if saved.get("settings", resume_settings) != resume_settings:
+            raise ValueError("Resume requires the original data manifest and training settings.")
         model.load_state_dict(saved["model"])
         optimizer.load_state_dict(saved["optimizer"])
         scheduler.load_state_dict(saved["scheduler"])
@@ -133,10 +150,12 @@ def train(args):
         random.seed(args.seed + epoch)
         torch.manual_seed(args.seed + epoch)
         model.train()
+        for layer in frozen:
+            layer.eval()
         optimizer.zero_grad()
         for step, (inputs, target) in enumerate(loader):
             group_size = min(args.accumulate, len(loader) - (step // args.accumulate) * args.accumulate)
-            with torch.autocast(device.type, enabled=device.type == "cuda"):
+            with torch.autocast(device.type, enabled=mixed_precision):
                 loss = loss_fn(logits_for(model, inputs.to(device), args), target.to(device))
             scaler.scale(loss / group_size).backward()
             if (step + 1) % args.accumulate == 0 or step + 1 == len(loader):
@@ -154,7 +173,10 @@ def train(args):
                     correct[index] += (predicted[mask] == index).sum().item()
         score = float(np.mean(correct / totals))
         scheduler.step(score)
-        print(json.dumps({"epoch": epoch + 1, "validation_balanced_accuracy": score}), flush=True)
+        record = {"epoch": epoch + 1, "validation_balanced_accuracy": score}
+        print(json.dumps(record), flush=True)
+        with (args.output / "validation.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(record) + "\n")
         if score > best:
             best, stale = score, 0
             default_name = "video_resnet_gru.pth" if args.modality == "video" else MODELS[args.modality].file
@@ -166,7 +188,7 @@ def train(args):
             stale += 1
         pending = args.output / "resume.tmp"
         torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
-                    "scaler": scaler.state_dict(), "architecture": args.architecture, "modality": args.modality, "epoch": epoch, "best": best, "stale": stale}, pending)
+                    "scaler": scaler.state_dict(), "settings": resume_settings, "architecture": args.architecture, "modality": args.modality, "epoch": epoch, "best": best, "stale": stale}, pending)
         pending.replace(state_path)
         if stale >= args.patience:
             break
@@ -187,10 +209,15 @@ if __name__ == "__main__":
     cli.add_argument("--patience", type=int, default=4)
     cli.add_argument("--seed", type=int, default=42)
     cli.add_argument("--subset", type=int, help="Maximum examples per class and split for a pilot run.")
+    cli.add_argument("--workers", type=int, default=0)
+    cli.add_argument("--freeze-early", action="store_true")
+    cli.add_argument("--fp32", action="store_true", help="Disable mixed precision for numerical troubleshooting.")
     cli.add_argument("--resume", action="store_true")
     options = cli.parse_args()
     if min(options.epochs, options.batch_size, options.accumulate, options.patience, options.subset or 1) < 1:
         cli.error("Training counts must be positive.")
+    if options.workers < 0:
+        cli.error("--workers must be nonnegative.")
     if options.architecture != "default":
         required_modality = {"xlsr": "audio", "r3d": "video"}[options.architecture]
         if options.modality != required_modality or not (options.backbone or options.resume):

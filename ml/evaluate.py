@@ -84,6 +84,7 @@ def evaluate(args):
         checkpoint_sha = hashlib.file_digest(stream, "sha256").hexdigest()
     report = {
         "status": "measured", "scope": args.scope, "modality": args.modality, "dataset": args.dataset or "all manifest test datasets",
+        "split_protocol": rows[0].get("protocol") or "generator-disjoint",
         "samples": len(rows), "stress": args.stress, "checkpoint": checkpoint.name, "checkpoint_sha256": checkpoint_sha,
         "threshold": threshold, "temperature": calibration.temperature, "binary_boundary": calibration.binary_boundary, "accuracy": float(accuracy_score(actual, predicted)),
         "balanced_accuracy": float(np.mean(recall)),
