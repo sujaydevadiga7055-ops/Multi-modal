@@ -5,3 +5,13 @@ __pycache__/
 venv/
 .venv/
 ai_detector_for_multimodel-main/
+
+models/
+datasets/
+reports/local/
+*.sqlite*
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.pytest_cache/

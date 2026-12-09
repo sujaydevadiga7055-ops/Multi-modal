@@ -1,0 +1,249 @@
+"""Local-first media analysis API. Uploaded bytes are transient."""
+from contextlib import closing
+from dataclasses import dataclass
+import json
+import math
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+from tempfile import TemporaryDirectory
+from threading import BoundedSemaphore
+from time import perf_counter
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
+from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel, Field
+
+Media = Literal["image", "audio", "video"]
+app = FastAPI(title="DeepShield AI", version="2.0.0")
+WORKERS = BoundedSemaphore(2)
+
+
+@dataclass(frozen=True)
+class Model:
+    file: str
+    name: str
+    version: str
+    limit: str
+
+
+MODELS = {
+    "image": Model("image_model_3class_v2.pth", "ResNet18 image classifier", "legacy-contract", "Three-class image score. Spatial localization is unavailable."),
+    "audio": Model("best_model.onnx", "Windowed speech ONNX classifier", "legacy-contract", "Intended for speech. Window scores are experimental and energy screening cannot establish speech presence."),
+    "video": Model("video_resnet_gru.pth", "ResNet18 + GRU video baseline", "1", "Samples up to 16 frames. Timeline scores lack independent timestamp-level validation. Audio is excluded."),
+}
+TYPES = {
+    "image": {"image/jpeg", "image/png", "image/webp"},
+    "audio": {"audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/flac", "audio/x-flac", "audio/mp4", "audio/x-m4a", "audio/m4a", "video/mp4"},
+    "video": {"video/mp4", "video/quicktime", "video/x-msvideo", "video/webm", "application/mp4"},
+}
+
+
+class TimeScore(BaseModel):
+    time: float = Field(ge=0)
+    score: float = Field(ge=0, le=1)
+
+
+class Result(BaseModel):
+    id: UUID
+    media: Media
+    predicted_class: str
+    confidence: float | None
+    probabilities: dict[str, float]
+    calibrated: bool
+    model: str
+    version: str
+    processing_ms: float
+    findings: list[str]
+    timeline: list[TimeScore]
+    limitations: list[str]
+
+
+def artifact(model):
+    return Path(os.getenv("DEEPSHIELD_MODEL_DIR", "models")) / model.file
+
+
+def models_status():
+    return [
+        {"id": media, "name": model.name, "version": model.version,
+         "checkpoint": model.file, "available": artifact(model).is_file(), "limitation": model.limit}
+        for media, model in MODELS.items()
+    ]
+
+
+def connect():
+    path = Path(os.getenv("DEEPSHIELD_DB", "var/deepshield.sqlite3"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE IF NOT EXISTS analyses (id TEXT PRIMARY KEY, result TEXT NOT NULL)")
+    return db
+
+
+def read_result(analysis_id):
+    with closing(connect()) as db:
+        row = db.execute("SELECT result FROM analyses WHERE id = ?", (str(analysis_id),)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Analysis was not found.")
+    return json.loads(row[0])
+
+
+def copy_media(upload, path):
+    maximum = int(os.getenv("DEEPSHIELD_MAX_BYTES", "52428800"))
+    size = 0
+    with path.open("wb") as target:
+        while chunk := upload.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > maximum:
+                raise HTTPException(413, "Upload exceeds the configured size limit.")
+            target.write(chunk)
+    if not size:
+        raise HTTPException(422, "Upload is empty.")
+
+
+def container_signature(header):
+    return (
+        header.startswith((b"OggS", b"fLaC", b"ID3", b"\x1a\x45\xdf\xa3"))
+        or (len(header) >= 2 and header[0] == 255 and header[1] & 224 == 224)
+        or (header.startswith(b"RIFF") and header[8:12] in (b"WAVE", b"AVI "))
+        or header[4:8] in (b"ftyp", b"moov", b"mdat", b"wide")
+    )
+
+
+def probe(path, media):
+    with path.open("rb") as source:
+        if not container_signature(source.read(16)):
+            raise ValueError("Media container signature was not recognized.")
+    process = subprocess.run(
+        ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries",
+         "format=duration:stream=codec_type,width,height", "-of", "json", str(path)],
+        capture_output=True, timeout=15,
+    )
+    if process.returncode:
+        raise ValueError("Media container could not be decoded.")
+    info = json.loads(process.stdout)
+    streams = [stream for stream in info.get("streams", []) if stream["codec_type"] == media]
+    if not streams:
+        raise ValueError(f"The file contains no {media} stream.")
+    duration = float(info.get("format", {}).get("duration", 0))
+    if not math.isfinite(duration) or not 0 < duration <= 180:
+        raise ValueError("Provide a media file with a duration of up to 180 seconds.")
+    if media == "video" and any(stream.get("width", 0) * stream.get("height", 0) > 8_294_400 for stream in streams):
+        raise ValueError("Video dimensions exceed the 8.3-megapixel frame limit.")
+    return duration
+
+
+def score_file(path, media, checkpoint):
+    """Validate and score a local file through the same path used for requests."""
+    if media == "image":
+        with Image.open(path) as image:
+            if image.format not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > 25_000_000:
+                raise ValueError("Use a JPEG, PNG or WebP image up to 25 megapixels.")
+            image.load()
+            require_checkpoint(checkpoint)
+            from image_predictor import predict_image
+            return predict_image(image, checkpoint)["probabilities"], [], []
+    duration = probe(path, media)
+    require_checkpoint(checkpoint)
+    if media == "audio":
+        from audio_predictor import predict_audio
+        result = predict_audio(path, checkpoint)
+        score = result["synthetic_score"]
+        if score is None:
+            return {}, [], ["No window passed the minimum signal-energy check."]
+        return {"real": 1 - score, "manipulated": score}, result["timeline"], [
+            f"Scored {result['segments']} windows over {duration:.2f} seconds.",
+        ]
+    from ml.video import predict_video
+    scores, timeline = predict_video(path, duration, checkpoint)
+    return scores, timeline, [f"Scored {len(timeline)} sampled frames."]
+
+
+def require_checkpoint(path):
+    if not path.is_file():
+        raise HTTPException(503, f"Model checkpoint unavailable. Install {path.name} and restart DeepShield AI.")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "available_models": sum(item["available"] for item in models_status())}
+
+
+@app.get("/api/models")
+def list_models():
+    return models_status()
+
+
+@app.post("/api/analyze/{media}", response_model=Result)
+def analyze(media: Media, file: UploadFile = File(...)):
+    if file.content_type and file.content_type != "application/octet-stream" and file.content_type not in TYPES[media]:
+        raise HTTPException(415, f"Unsupported MIME type for {media}.")
+    if not WORKERS.acquire(blocking=False):
+        raise HTTPException(429, "Analysis capacity is busy. Try again shortly.")
+    model = MODELS[media]
+    start = perf_counter()
+    try:
+        with TemporaryDirectory(prefix="deepshield-") as directory:
+            path = Path(directory) / "upload"
+            copy_media(file, path)
+            scores, timeline, findings = score_file(path, media, artifact(model))
+    except (ValueError, UnidentifiedImageError, Image.DecompressionBombError, subprocess.TimeoutExpired) as exc:
+        raise HTTPException(422, "Media could not be processed within the supported format or resource limits.") from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).exception("Analysis failed for %s", media)
+        raise HTTPException(503, "The model or media decoder could not process this request.") from exc
+    finally:
+        WORKERS.release()
+
+    if any(not math.isfinite(score) or not 0 <= score <= 1 for score in scores.values()):
+        raise HTTPException(503, "The model returned invalid scores.")
+    label = max(scores, key=scores.__getitem__) if scores else "inconclusive"
+    confidence = scores.get(label)
+    if confidence is None or confidence < 0.65:
+        label = "inconclusive"
+    result = Result(
+        id=uuid4(), media=media, predicted_class=label, confidence=confidence,
+        probabilities=scores, calibrated=False, model=model.name, version=model.version,
+        processing_ms=round((perf_counter() - start) * 1000, 2), findings=findings,
+        timeline=timeline, limitations=[
+            model.limit,
+            "Scores are uncalibrated. The 0.65 abstention threshold is provisional.",
+            "Probabilistic forensic analysis cannot establish authenticity on its own.",
+        ],
+    )
+    with closing(connect()) as db, db:
+        db.execute("INSERT INTO analyses VALUES (?, ?)", (str(result.id), result.model_dump_json()))
+    return result
+
+
+@app.get("/api/analysis/{analysis_id}")
+def analysis(analysis_id: UUID):
+    return read_result(analysis_id)
+
+
+@app.get("/api/history")
+def history(limit: int = Query(25, ge=1, le=100)):
+    with closing(connect()) as db:
+        rows = db.execute("SELECT result FROM analyses ORDER BY rowid DESC LIMIT ?", (limit,)).fetchall()
+    return [json.loads(row[0]) for row in rows]
+
+
+@app.get("/api/reports/{analysis_id}")
+def report(analysis_id: UUID):
+    return JSONResponse(read_result(analysis_id), headers={
+        "Content-Disposition": f'attachment; filename="deepshield-{analysis_id}.json"'
+    })
+
+
+@app.get("/api/metrics")
+def metrics():
+    path = Path(os.getenv("DEEPSHIELD_METRICS", "reports/local/metrics.json"))
+    if not path.is_file():
+        return {"status": "unavailable", "reason": "No independent evaluation report has been installed."}
+    return json.loads(path.read_text(encoding="utf-8"))
