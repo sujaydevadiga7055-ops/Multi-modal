@@ -197,109 +197,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-# ============================================================
-# SESSION STATE
-# ============================================================
-
-if "logged_in" not in st.session_state:
-    st.session_state.logged_in = False
-
-
-# ============================================================
-# LOGIN PAGE
-# ============================================================
-
-if not st.session_state.logged_in:
-
-    st.markdown(
-        '<div class="login-container">',
-        unsafe_allow_html=True
-    )
-
-    # Logo
-
-    st.markdown(
-        '<div class="login-logo">🛡️</div>',
-        unsafe_allow_html=True
-    )
-
-    # Title
-
-    st.markdown(
-        '<div class="login-title">'
-        'DeepShield AI'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    # Subtitle
-
-    st.markdown(
-        '<div class="login-subtitle">'
-        'Multimodal Deepfake Detection System'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    # Username
-
-    username = st.text_input(
-        "Username",
-        placeholder="Enter your username"
-    )
-
-    # Password
-
-    password = st.text_input(
-        "Password",
-        type="password",
-        placeholder="Enter your password"
-    )
-
-    st.write("")
-
-    # Login button
-
-    if st.button(
-        "🔐  Sign In",
-        use_container_width=True
-    ):
-
-        if username == "admin" and password == "admin123":
-
-            st.session_state.logged_in = True
-
-            st.rerun()
-
-        else:
-
-            st.error(
-                "Invalid username or password."
-            )
-
-    # Login information
-
-    st.markdown(
-        '<div class="login-info">'
-        'Secure access to your AI media analysis dashboard'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '<div class="login-info">'
-        'Demo Login: admin / admin123'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.stop()
-
+st.info("This legacy viewer is for local use. The DeepShield AI v2 interface is documented in README.md.")
 
 # ============================================================
 # SIDEBAR NAVIGATION
@@ -335,16 +233,6 @@ with st.sidebar:
     )
 
     st.divider()
-
-    if st.button(
-        "Logout",
-        use_container_width=True
-    ):
-
-        st.session_state.logged_in = False
-
-        st.rerun()
-
 
 # ============================================================
 # DASHBOARD

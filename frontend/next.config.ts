@@ -1,0 +1,11 @@
+import type { NextConfig } from "next";
+
+const config: NextConfig = {
+  poweredByHeader: false,
+  experimental: { proxyClientMaxBodySize: "52mb" },
+  async rewrites() {
+    const api = process.env.DEEPSHIELD_API ?? "http://127.0.0.1:8010";
+    return [{ source: "/api/:path*", destination: `${api}/api/:path*` }];
+  },
+};
+export default config;
