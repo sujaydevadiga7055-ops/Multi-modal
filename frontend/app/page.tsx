@@ -8,6 +8,7 @@ import {
   AudioLines,
   CircleHelp,
   Film,
+  Fingerprint,
   FlaskConical,
   History,
   Image as ImageIcon,
@@ -37,7 +38,7 @@ const modalities = {
     label: "Video",
     icon: Film,
     formats: ".mp4,.mov,.avi,.webm",
-    description: "Examine sampled faces for evidence of video manipulation.",
+    description: "Inspect footage for signs of synthetic generation or facial manipulation.",
   },
 };
 type Media = keyof typeof modalities;
@@ -114,6 +115,8 @@ export default function Home() {
   const [theme, setTheme] = useState("dark");
   const [menu, setMenu] = useState(false);
   const [models, setModels] = useState<Model[]>([]);
+  const [studioMedia, setStudioMedia] = useState<Media>("image");
+  const [historyState, setHistoryState] = useState("loading");
   const [history, setHistory] = useState<Result[]>([]);
   const [metrics, setMetrics] = useState<Metrics>();
   const [connectionError, setConnectionError] = useState("");
@@ -125,6 +128,7 @@ export default function Home() {
       get<Result[]>("/api/history?limit=100").then(setHistory),
       get<Metrics>("/api/metrics").then(setMetrics),
     ]);
+    setHistoryState(results[1].status === "fulfilled" ? "ready" : "offline");
     setConnectionError(
       results.some((item) => item.status === "rejected")
         ? "Some workspace data could not be loaded."
@@ -263,42 +267,30 @@ export default function Home() {
           )}
           {page === "dashboard" && (
             <>
-              <Heading
-                title="Analysis dashboard"
-                subtitle="Start a new analysis or revisit a result from this workspace."
-              />
-              <div className="stats">
+              <section className="studioHero">
                 <div>
-                  <span>Recent analyses loaded</span>
-                  <strong>{history.length}</strong>
+                  <h1>Media forensics studio</h1>
+                  <p>Inspect an image, a voice recording, or a video for evidence of AI generation.</p>
                 </div>
-                <div>
-                  <span>Checkpoints installed</span>
-                  <strong>
-                    {online}
-                    <small> / {models.length || 3}</small>
-                  </strong>
-                </div>
-                <div>
-                  <span>Inconclusive results loaded</span>
-                  <strong>
-                    {
-                      history.filter(
-                        (item) => item.predicted_class === "inconclusive",
-                      ).length
-                    }
-                  </strong>
-                </div>
+                <Fingerprint className="studioPrint" aria-hidden="true" strokeWidth={0.8} />
+              </section>
+              <div className="studioModes" role="group" aria-label="Analysis type">
+                {(Object.keys(modalities) as Media[]).map((key) => {
+                  const Icon = modalities[key].icon;
+                  return <button key={key} aria-pressed={studioMedia === key}
+                    onClick={() => setStudioMedia(key)}><Icon size={20} />{modalities[key].label}</button>;
+                })}
               </div>
-              <h2>Analysis tools</h2>
-              <Cards models={models} />
+              <Analyzer key={studioMedia} embedded media={studioMedia}
+                model={models.find((model) => model.id === studioMedia)}
+                onResult={() => void refresh()} />
               <div className="headingRow">
                 <h2>Recent analyses</h2>
                 <a href="#history">
                   View history <ArrowRight size={16} />
                 </a>
               </div>
-              <HistoryList history={history.slice(0, 5)} select={setSelected} />
+              {historyState === "ready" ? <HistoryList history={history.slice(0, 5)} select={setSelected} /> : <p className="panel muted">{historyState === "loading" ? "Loading history…" : "History is unavailable. Reconnect to the API to load recent analyses."}</p>}
               {selected && <ResultView result={selected} />}
             </>
           )}
@@ -447,10 +439,12 @@ function Cards({ models }: { models: Model[] }) {
 
 function Analyzer({
   media,
+  embedded = false,
   model,
   onResult,
 }: {
   media: Media;
+  embedded?: boolean;
   model?: Model;
   onResult: () => void;
 }) {
@@ -557,10 +551,10 @@ function Analyzer({
   }
   return (
     <>
-      <Heading title={names[media]} subtitle={item.description} />
+      {!embedded && <Heading title={names[media]} subtitle={item.description} />}
       <div className="analysisGrid">
         <section className="panel">
-          <h2>Upload media</h2>
+          <h2>{embedded ? `Upload ${media}` : "Upload media"}</h2>
           <input
             ref={input}
             type="file"

@@ -19,7 +19,7 @@ try {
   await page.goto(app);
   await page.getByRole("heading", { name: "Examine the evidence." }).waitFor();
   await page.getByRole("link", { name: "Open workspace" }).click();
-  await page.getByRole("heading", { name: "Analysis dashboard" }).waitFor();
+  await page.getByRole("heading", { name: "Media forensics studio" }).waitFor();
   await page.getByRole("link", { name: "Audio analysis", exact: true }).click();
   await page.getByRole("heading", { name: "Upload media" }).waitFor();
   await page.locator("input[type=file]").setInputFiles(sample);
