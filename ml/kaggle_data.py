@@ -105,6 +105,18 @@ def image_rows(cifake, casia, seed):
     return items + manipulation
 
 
+def face_image_rows(root):
+    for folder, split in (("train", "train"), ("valid", "validation"), ("test", "test")):
+        for category, label in (("fake", "AI-generated"), ("real", "real")):
+            directory = root / folder / category
+            paths = sorted(p for p in directory.iterdir() if p.is_file() and p.suffix.lower() in SUFFIXES)
+            if not paths:
+                raise ValueError(f"No supported face images in {directory}")
+            for path in paths:
+                yield row(path, "image", label, f"faces140k:{path.relative_to(root)}",
+                          "StyleGAN" if category == "fake" else "", "140k-faces", split)
+
+
 def external_image_rows(genimage, coverage):
     """Read GenImage generator validation folders and authentic/tampered COVERAGE pairs."""
     output = []
@@ -241,6 +253,8 @@ def prepare(args):
     args.output.mkdir(parents=True, exist_ok=True)
     if args.modality == "image":
         items = image_rows(args.input, args.casia, args.seed)
+        if getattr(args, "faces", None):
+            items.extend(face_image_rows(args.faces))
         if args.genimage and args.coverage:
             items = [item for item in items if item["split"] != "test"]
             items.extend(external_image_rows(args.genimage, args.coverage))
@@ -275,6 +289,7 @@ if __name__ == "__main__":
     parser.add_argument("modality", choices=LABELS)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--casia", type=Path)
+    parser.add_argument("--faces", type=Path, help="140k face directory containing train, valid and test")
     parser.add_argument("--genimage", type=Path)
     parser.add_argument("--coverage", type=Path)
     parser.add_argument("--image-size", type=int, choices=(224, 640), default=224)
