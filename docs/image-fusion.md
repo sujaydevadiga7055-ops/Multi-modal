@@ -30,3 +30,17 @@ The export contains weights, their calibration sidecar, the comparison, and hold
 ## Verification limits
 
 The available PSCC-Net model comes from a verified upstream release. Cloud blocked requests to the public OpenAI CLIP and DINOv2 checkpoint hosts and has no T4, so local smoke results are software-only. Use the full foundation checkpoints on Kaggle to obtain a measured common-split comparison. No 90% result or validated winner has been published from fixture runs.
+
+### Install the uploaded image-model-v1 release on Windows
+
+From the feature branch repository root in PowerShell, run the following commands. The release contains the fitted CLIP ViT-L/14 head, its local encoder weights and validation calibration. The default backend selects the installed foundation checkpoint automatically. An explicit image adapter setting takes priority.
+
+```powershell
+$bundle = Join-Path $env:TEMP 'deepshield-image-export.zip'
+Invoke-WebRequest 'https://github.com/sujaydevadiga7055-ops/Multi-modal/releases/download/image-model-v1/deepshield-image-export.zip' -OutFile $bundle
+if ((Get-FileHash $bundle).Hash -ne '8260b13548815f2df85ef5fd9a3c40a93736d358f4cde6dd5f2459358966a8be') { throw 'Unexpected release ZIP hash' }
+Expand-Archive -LiteralPath $bundle -DestinationPath .\models -Force
+docker compose up --build
+```
+
+If you already downloaded the release ZIP, point `$bundle` to that local file and skip the download. Open http://localhost:3000/#image after startup. For a native FastAPI installation, install `requirements-image-fusion.txt` in the backend environment and restart the server.

@@ -65,7 +65,10 @@ class Result(BaseModel):
 
 
 def model_for(media):
-    if media == "image" and os.getenv("DEEPSHIELD_IMAGE_MODEL") == "vision-fusion":
+    image_adapter = os.getenv("DEEPSHIELD_IMAGE_MODEL")
+    if media == "image" and (image_adapter == "vision-fusion" or (
+        image_adapter is None and (Path(os.getenv("DEEPSHIELD_MODEL_DIR", "models")) / "image_foundation.pth").is_file()
+    )):
         return Model("image_foundation.pth", "Pretrained vision forensic classifier", "1",
                      "Coverage depends on the validated encoder combination and image sources.")
 
