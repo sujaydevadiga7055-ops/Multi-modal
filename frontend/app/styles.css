@@ -724,3 +724,25 @@ footer span {
 .studioModes button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px clamp(9px, 2vw, 26px); border-radius: 9px; border: 0; background: transparent; color: var(--muted); font-weight: 600; }
 .studioModes button[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
 .studioModes + .analysisGrid .dropzone { min-height: 165px; background: linear-gradient(135deg, var(--accentSurface), var(--panel) 90%); }
+
+.gradCamOption {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.gradCam {
+  margin: 1.5rem 0;
+}
+
+.gradCam img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+}
+
+.gradCam figcaption {
+  margin-top: 0.5rem;
+}

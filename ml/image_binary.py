@@ -1,10 +1,12 @@
 """Run the exported binary CLIP image classifier with a local vision encoder."""
 
+from base64 import b64encode
 from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 
 import torch
-from PIL import ImageOps
+from PIL import Image, ImageOps
 from torch import nn
 from torch.nn import functional as F
 
@@ -14,6 +16,7 @@ LABELS = ("Real", "AI-generated")
 
 
 @lru_cache(maxsize=1)
+@torch.inference_mode(False)
 def load(checkpoint):
     from transformers import CLIPImageProcessor, CLIPVisionModel
 
@@ -39,16 +42,62 @@ def load(checkpoint):
     head = nn.Linear(encoder.config.hidden_size, 1)
     head.load_state_dict(state["head"])
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    return processor, encoder.to(device).eval(), head.to(device).eval(), device
+    return (
+        processor, encoder.to(device).eval().requires_grad_(False),
+        head.to(device).eval().requires_grad_(False), device,
+    )
+
+
+def prepare(image, checkpoint):
+    processor, encoder, head, device = load(Path(checkpoint).resolve())
+    image = ImageOps.exif_transpose(image).convert("RGB")
+    pixels = processor(images=image, return_tensors="pt")["pixel_values"].to(device)
+    return processor, encoder, head, pixels
+
+
+def class_scores(logit):
+    score = logit.detach().float().sigmoid().item()
+    return {"AI-generated": score, "real": 1 - score}
 
 
 @torch.inference_mode()
 def predict(image, checkpoint):
-    processor, encoder, head, device = load(Path(checkpoint).resolve())
-    image = ImageOps.exif_transpose(image).convert("RGB")
-    pixels = processor(images=image, return_tensors="pt")["pixel_values"].to(device)
-    with torch.autocast(device.type, enabled=device.type == "cuda"):
+    _, encoder, head, pixels = prepare(image, checkpoint)
+    with torch.autocast(pixels.device.type, enabled=pixels.is_cuda):
         pooled = encoder(pixel_values=pixels).pooler_output.float()
         logit = head(F.normalize(pooled, dim=1))
-    score = logit.float().sigmoid().item()
-    return {"AI-generated": score, "real": 1 - score}
+    return class_scores(logit)
+
+
+def predict_with_grad_cam(image, checkpoint):
+    processor, encoder, head, pixels = prepare(image, checkpoint)
+    pixels.requires_grad_(True)
+    with torch.autocast(pixels.device.type, enabled=pixels.is_cuda):
+        output = encoder(pixel_values=pixels, output_hidden_states=True)
+        logit = head(F.normalize(output.pooler_output.float(), dim=1))
+    scores = class_scores(logit)
+
+    # The final block's input patches can influence its pooled CLS output.
+    tokens = output.hidden_states[-2]
+    target = logit if scores["AI-generated"] >= scores["real"] else -logit
+    gradients, = torch.autograd.grad(target, tokens)
+    weights = gradients[0, 1:].float().mean(dim=0)
+    heat = (tokens.detach()[0, 1:].float() * weights).sum(dim=-1).relu()
+    peak = heat.max().item()
+    if not 0 < peak < float("inf"):
+        return scores, None
+
+    height, width = pixels.shape[-2:]
+    patch = encoder.config.patch_size
+    heat = (heat / peak).reshape(height // patch, width // patch)
+    mask = Image.fromarray((heat.cpu().numpy() * 180).round().astype("uint8"))
+    mask = mask.resize((width, height), Image.Resampling.BILINEAR)
+
+    rgb = pixels.detach()[0].float().cpu()
+    rgb = rgb * torch.tensor(processor.image_std)[:, None, None]
+    rgb = rgb + torch.tensor(processor.image_mean)[:, None, None]
+    crop = Image.fromarray(rgb.mul(255).round().clamp(0, 255).byte().permute(1, 2, 0).numpy())
+    overlay = Image.composite(Image.new("RGB", crop.size, "#ff5100"), crop, mask)
+    buffer = BytesIO()
+    overlay.save(buffer, format="PNG")
+    return scores, "data:image/png;base64," + b64encode(buffer.getvalue()).decode("ascii")

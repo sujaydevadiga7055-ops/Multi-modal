@@ -1,5 +1,5 @@
 """Local-first media analysis API. Uploaded bytes are transient."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 import json
@@ -14,7 +14,7 @@ from time import perf_counter
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -62,6 +62,7 @@ class Result(BaseModel):
     findings: list[str]
     timeline: list[TimeScore]
     limitations: list[str]
+    grad_cam: str | None = None
 
 
 def model_for(media):
@@ -221,14 +222,20 @@ def probe(path, media):
     return duration
 
 
+@contextmanager
+def scoring_image(path, checkpoint):
+    with Image.open(path) as image:
+        if image.format not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > 25_000_000:
+            raise ValueError("Use a JPEG, PNG or WebP image up to 25 megapixels.")
+        image.load()
+        require_checkpoint(checkpoint)
+        yield image
+
+
 def score_file(path, media, checkpoint):
     """Validate and score a local file through the same path used for requests."""
     if media == "image":
-        with Image.open(path) as image:
-            if image.format not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > 25_000_000:
-                raise ValueError("Use a JPEG, PNG or WebP image up to 25 megapixels.")
-            image.load()
-            require_checkpoint(checkpoint)
+        with scoring_image(path, checkpoint) as image:
             if checkpoint.name == "best.pth" and checkpoint.parent.name == "image_binary":
                 from ml.image_binary import predict
                 return predict(image, checkpoint), [], []
@@ -293,19 +300,29 @@ def list_models():
     return models_status()
 
 
-@app.post("/api/analyze/{media}", response_model=Result)
-def analyze(media: Media, file: UploadFile = File(...)):
+@app.post("/api/analyze/{media}", response_model=Result, response_model_exclude_unset=True)
+def analyze(media: Media, file: UploadFile = File(...), grad_cam: bool = Form(False)):
     if file.content_type and file.content_type != "application/octet-stream" and file.content_type not in TYPES[media]:
         raise HTTPException(415, f"Unsupported MIME type for {media}.")
     if not WORKERS.acquire(blocking=False):
         raise HTTPException(429, "Analysis capacity is busy. Try again shortly.")
     model = model_for(media)
     start = perf_counter()
+    checkpoint = artifact(model)
+    binary_image = media == "image" and model.file == "image_binary/best.pth"
+    overlay = None
     try:
         with TemporaryDirectory(prefix="deepshield-") as directory:
             path = Path(directory) / "upload"
             copy_media(file, path)
-            scores, timeline, findings = score_file(path, media, artifact(model))
+            if grad_cam and binary_image:
+                from ml.image_binary import predict_with_grad_cam
+                with scoring_image(path, checkpoint) as image:
+                    scores, overlay = predict_with_grad_cam(image, checkpoint)
+                timeline = []
+                findings = [] if overlay else ["Grad-CAM found no regions supporting the predicted class."]
+            else:
+                scores, timeline, findings = score_file(path, media, checkpoint)
     except (ValueError, UnidentifiedImageError, Image.DecompressionBombError, subprocess.TimeoutExpired) as exc:
         raise HTTPException(422, "Media could not be processed within the supported format or resource limits.") from exc
     except HTTPException:
@@ -322,8 +339,6 @@ def analyze(media: Media, file: UploadFile = File(...)):
     calibrated = False
     threshold = 0.65
     score_limitation = "Scores are uncalibrated. The 0.65 abstention threshold is provisional."
-    checkpoint = artifact(model)
-    binary_image = media == "image" and model.file == "image_binary/best.pth"
     if binary_image:
         threshold = 0.5
         score_limitation = "Scores are uncalibrated. The higher-scoring class is returned."
@@ -357,7 +372,9 @@ def analyze(media: Media, file: UploadFile = File(...)):
         ],
     )
     with closing(connect()) as db, db:
-        db.execute("INSERT INTO analyses VALUES (?, ?)", (str(result.id), result.model_dump_json()))
+        db.execute("INSERT INTO analyses VALUES (?, ?)", (str(result.id), result.model_dump_json(exclude_unset=True)))
+    if overlay is not None:
+        result.grad_cam = overlay
     return result
 
 

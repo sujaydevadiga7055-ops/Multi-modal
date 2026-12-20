@@ -61,6 +61,7 @@ type Result = {
   version: string;
   processing_ms: number;
   findings: string[];
+  grad_cam?: string | null;
   limitations: string[];
   timeline: { time: number; score: number }[];
 };
@@ -459,6 +460,8 @@ function Analyzer({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [gradCam, setGradCam] = useState(false);
+  const supportsGradCam = media === "image" && model?.checkpoint === "image_binary/best.pth";
   const [result, setResult] = useState<Result>();
   useEffect(() => {
     if (!file) return;
@@ -534,6 +537,7 @@ function Analyzer({
     try {
       const payload = new FormData();
       payload.append("file", file);
+      if (supportsGradCam && gradCam) payload.append("grad_cam", "true");
       setResult(
         await get<Result>(`/api/analyze/${media}`, {
           method: "POST",
@@ -636,6 +640,17 @@ function Analyzer({
               {error}
             </p>
           )}
+          {supportsGradCam && (
+            <label className="gradCamOption">
+              <input
+                type="checkbox"
+                checked={gradCam}
+                disabled={busy}
+                onChange={(event) => setGradCam(event.currentTarget.checked)}
+              />
+              Show Grad-CAM heatmap
+            </label>
+          )}
           <button
             className="primary"
             disabled={!file || busy || !model?.available}
@@ -728,6 +743,22 @@ function ResultView({
           </label>
         ))}
       </div>
+      {result.grad_cam && (
+        <figure className="gradCam">
+          <h3>Grad-CAM heatmap</h3>
+          {/* The API returns a PNG generated from the model input for this request. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={result.grad_cam}
+            alt={`Regions supporting the ${result.predicted_class} prediction`}
+            width={224}
+            height={224}
+          />
+          <figcaption>
+            Brighter areas contributed more to the predicted class in the model’s input crop.
+          </figcaption>
+        </figure>
+      )}
       {timeline.length > 0 && (
         <div>
           <h3>Model scores over time</h3>
