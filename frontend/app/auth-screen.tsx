@@ -27,10 +27,10 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           </div>
         ) : mode === "sign-in" ? (
           <SignIn path="/sign-in" routing="path" signUpUrl="/sign-up"
-            fallbackRedirectUrl="/#dashboard" appearance={appearance} />
+            forceRedirectUrl="/#dashboard" appearance={appearance} />
         ) : (
           <SignUp path="/sign-up" routing="path" signInUrl="/sign-in"
-            fallbackRedirectUrl="/#dashboard" appearance={appearance} />
+            forceRedirectUrl="/#dashboard" appearance={appearance} />
         )}
       </section>
     </main>

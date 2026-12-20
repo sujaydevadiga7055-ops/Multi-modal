@@ -113,7 +113,8 @@ async function get<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export default function Home({ accountsEnabled = false }: { accountsEnabled?: boolean }) {
-  const [page, setPage] = useState<Page>("home");
+  const defaultPage = accountsEnabled ? "dashboard" : "home";
+  const [page, setPage] = useState<Page>(defaultPage);
   const [theme, setTheme] = useState("light");
   const [menu, setMenu] = useState(false);
   const [models, setModels] = useState<Model[]>([]);
@@ -141,7 +142,7 @@ export default function Home({ accountsEnabled = false }: { accountsEnabled?: bo
   useEffect(() => {
     const sync = () => {
       const hash = location.hash.slice(1);
-      setPage(isPage(hash) ? hash : "home");
+      setPage(isPage(hash) ? hash : defaultPage);
       setMenu(false);
       setSelected(undefined);
     };
@@ -150,7 +151,7 @@ export default function Home({ accountsEnabled = false }: { accountsEnabled?: bo
     void refresh();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
-  }, []);
+  }, [defaultPage]);
 
   const online = models.filter((model) => model.available).length;
   return (
