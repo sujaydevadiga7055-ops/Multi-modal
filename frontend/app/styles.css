@@ -72,9 +72,9 @@ small,
   grid-template-columns: 232px minmax(0, 1fr);
 }
 .shell[data-theme="light"] {
-  --bg: #faf8f6;
-  --side: #fff;
-  --panel: #fff;
+  --bg: #f7f4f0;
+  --side: #fcfaf7;
+  --panel: #fffdfa;
   --line: #e9e1dc;
   --ink: #261f23;
   --muted: #6b5d63;
@@ -84,12 +84,35 @@ small,
   --onAccent: #fff;
   --ready: #26804d;
   --shadow: 0 6px 24px -14px #5e382931;
-  --studioBackground: radial-gradient(ellipse at 86% 55%, #ffd9c6, transparent 62%), linear-gradient(115deg, #fff, #fff0e8);
-  --studioInk: #2c2023;
-  --studioMuted: #6b4948;
-  --studioPrint: #bb4d37;
-  --studioDots: #98342325;
+  --studioBackground: radial-gradient(ellipse at 86% 105%, #653a3d, transparent 65%), linear-gradient(110deg, #211e25 30%, #3d2a31);
+  --studioInk: #fff9f6;
+  --studioMuted: #e1cdcb;
+  --studioPrint: #ffab92;
+  --studioDots: #ffbca83b;
 }
+
+.shell[data-theme="light"] :is(.sidebar, .hero) {
+  --side: #211e25;
+  --panel: #29242c;
+  --line: #463b46;
+  --ink: #fff9f6;
+  --muted: #cfc1cc;
+  --accent: #ffab92;
+  --accentSurface: #47313a;
+  --onAccent: #2b2026;
+  --ready: #8bdbab;
+  color: var(--ink);
+}
+
+.shell[data-theme="light"] .sidebarBody a[aria-current] {
+  border-color: #6b464e;
+  font-weight: 700;
+}
+
+.shell[data-theme="light"] .hero {
+  background: var(--studioBackground);
+}
+
 .sidebar {
   height: 100vh;
   position: sticky;
@@ -716,9 +739,10 @@ footer span {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  padding: clamp(26px, 5vw, 68px);
+  padding: clamp(26px, 4vw, 54px);
   border-radius: 22px;
-  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  border: 1px solid transparent;
   color: var(--studioInk);
   background: var(--studioBackground);
 }
