@@ -172,7 +172,7 @@ export default function Home() {
               href={`#${key}`}
               aria-current={page === key ? "page" : undefined}
             >
-              <Icon size={17} />
+              <Icon size={20} />
               {names[key as Page]}
             </a>
           ))}
@@ -287,7 +287,7 @@ export default function Home() {
                       onClick={() => setStudioMedia(key)}
                     >
                       <span className="studioModeIcon"><Icon size={23} /></span>
-                      <span>{modalities[key].label}</span>
+                      <span>{names[key]}</span>
                       <ArrowRight className="studioModeArrow" size={16} />
                     </button>
                   );

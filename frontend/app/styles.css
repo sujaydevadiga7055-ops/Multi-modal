@@ -69,7 +69,7 @@ small,
   background: var(--bg);
   color: var(--ink);
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 272px minmax(0, 1fr);
 }
 .shell[data-theme="light"] {
   --bg: #f7f4f0;
@@ -119,7 +119,8 @@ small,
   top: 0;
   background: var(--side);
   border-right: 1px solid var(--line);
-  padding: 24px 16px;
+  padding: 26px 18px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 45px;
@@ -129,7 +130,7 @@ small,
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 19px;
+  font-size: 23px;
   font-weight: 700;
   letter-spacing: -0.055em;
   padding-left: 8px;
@@ -149,8 +150,8 @@ small,
   flex-shrink: 0;
 }
 .brandMark {
-  width: 36px;
-  height: 36px;
+  width: 42px;
+  height: 42px;
 }
 .tileIcon {
   width: 44px;
@@ -172,12 +173,16 @@ small,
   display: flex;
   gap: 11px;
   align-items: center;
-  padding: 11px 12px;
+  min-height: 50px;
+  padding: 10px 12px;
   border: 1px solid transparent;
   border-radius: 8px;
   color: var(--muted);
-  font-size: 1rem;
+  font-size: 1.125rem;
   line-height: 1.4;
+}
+.sidebarBody a svg {
+  flex-shrink: 0;
 }
 .sidebarBody a:hover,
 .sidebarBody a[aria-current] {
@@ -623,7 +628,7 @@ footer span {
 }
 @media (max-width: 940px) {
   .shell {
-    grid-template-columns: 186px minmax(0, 1fr);
+    grid-template-columns: 226px minmax(0, 1fr);
   }
   .topbar,
   .content {
@@ -651,7 +656,7 @@ footer span {
     display: none;
     position: fixed;
     inset: 58px auto 0 0;
-    width: min(260px, 85vw);
+    width: min(290px, 90vw);
     height: auto;
   }
   .sidebar.opened {
@@ -801,6 +806,7 @@ footer span {
   background: var(--panel);
   color: var(--ink);
   box-shadow: var(--shadow);
+  font-size: 1.125rem;
   font-weight: 700;
 }
 
@@ -845,7 +851,7 @@ footer span {
   background: color-mix(in srgb, var(--accentSurface), var(--panel) 60%);
 }
 
-@media (max-width: 550px) {
+@media (max-width: 850px) {
   .studioHero h1 {
     max-width: 92%;
   }
@@ -858,7 +864,7 @@ footer span {
     flex-direction: column;
     gap: 6px;
     padding: 9px 4px;
-    font-size: 14px;
+    font-size: 1rem;
   }
 
   .studioModeArrow {
