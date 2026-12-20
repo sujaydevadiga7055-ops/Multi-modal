@@ -31,9 +31,9 @@ In the frontend terminal, start from the project root:
 ```powershell
 cd frontend
 npm ci
-npm run dev
+npm run dev -- --hostname localhost
 ```
 
-Open `http://localhost:3000`. Sign in or create an account and open the account menu from the header. The provider configuration controls which identifiers and verification methods appear. Keep the backend private. For production, use the public Clerk publishable key when building Next.js and supply secrets to the running services through your deployment secret store.
+Open `http://localhost:3000` using the hostname configured above. Sign in or create an account and open the account menu from the header. The provider configuration controls which identifiers and verification methods appear. Keep the backend private. For production, use the public Clerk publishable key when building Next.js and supply secrets to the running services through your deployment secret store.
 
 The browser uses the Next.js gateway, which verifies the Clerk session and sends identity to FastAPI over a private server-to-server connection. Both services must receive the same proxy token. Session cookies and authorization headers are stripped from requests forwarded to FastAPI. The authenticated history database is separate for each account. Existing local history remains in its original database and is available in local mode.
