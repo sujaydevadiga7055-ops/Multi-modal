@@ -5,6 +5,8 @@ from functools import lru_cache
 import json
 import math
 import os
+import re
+from secrets import compare_digest
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -14,10 +16,11 @@ from time import perf_counter
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
+from starlette.datastructures import Headers, MutableHeaders
 
 Media = Literal["image", "audio", "video"]
 app = FastAPI(title="DeepShield AI", version="2.0.0")
@@ -143,6 +146,46 @@ class UploadLimitMiddleware:
 app.add_middleware(UploadLimitMiddleware)
 
 
+class WorkspaceAuthMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+
+        headers = Headers(scope=scope)
+        user = headers.get("x-deepshield-user")
+        token = headers.get("x-deepshield-proxy-token")
+        try:
+            if os.getenv("DEEPSHIELD_REQUIRE_AUTH") == "1":
+                trusted = os.getenv("DEEPSHIELD_AUTH_PROXY_TOKEN", "")
+                if len(trusted) < 32 or not trusted.isascii():
+                    raise HTTPException(503, "Authentication setup is incomplete.")
+                if not token or not token.isascii() or not compare_digest(token, trusted):
+                    raise HTTPException(401, "Sign in to continue.")
+                if not user or not re.fullmatch(r"user_[A-Za-z0-9]{1,100}", user):
+                    raise HTTPException(401, "Sign in to continue.")
+            elif user is not None or token is not None:
+                raise HTTPException(503, "Backend authentication is disabled.")
+        except HTTPException as exc:
+            await JSONResponse({"detail": exc.detail}, status_code=exc.status_code)(scope, receive, send)
+            return
+
+        scope.setdefault("state", {})["workspace_user"] = user
+
+        async def send_private(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = "private, no-store"
+            await send(message)
+
+        await self.app(scope, receive, send_private if user else send)
+
+
+app.add_middleware(WorkspaceAuthMiddleware)
+
+
 def models_status():
     return [
         {"id": media, "name": model.name, "version": model.version,
@@ -151,8 +194,10 @@ def models_status():
     ]
 
 
-def connect():
+def connect(user=None):
     path = Path(os.getenv("DEEPSHIELD_DB", "var/deepshield.sqlite3"))
+    if user:
+        path = path.with_name(f"{path.stem}-accounts") / f"{user}.sqlite3"
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path)
     db.execute("CREATE TABLE IF NOT EXISTS analyses (id TEXT PRIMARY KEY, result TEXT NOT NULL)")
@@ -169,8 +214,8 @@ def public_result(result):
     return result
 
 
-def read_result(analysis_id):
-    with closing(connect()) as db:
+def read_result(analysis_id, user=None):
+    with closing(connect(user)) as db:
         row = db.execute("SELECT result FROM analyses WHERE id = ?", (str(analysis_id),)).fetchone()
     if row is None:
         raise HTTPException(404, "Analysis was not found.")
@@ -301,7 +346,7 @@ def list_models():
 
 
 @app.post("/api/analyze/{media}", response_model=Result, response_model_exclude_unset=True)
-def analyze(media: Media, file: UploadFile = File(...), grad_cam: bool = Form(False)):
+def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_cam: bool = Form(False)):
     if file.content_type and file.content_type != "application/octet-stream" and file.content_type not in TYPES[media]:
         raise HTTPException(415, f"Unsupported MIME type for {media}.")
     if not WORKERS.acquire(blocking=False):
@@ -371,7 +416,7 @@ def analyze(media: Media, file: UploadFile = File(...), grad_cam: bool = Form(Fa
             "Probabilistic forensic analysis cannot establish authenticity on its own.",
         ],
     )
-    with closing(connect()) as db, db:
+    with closing(connect(request.state.workspace_user)) as db, db:
         db.execute("INSERT INTO analyses VALUES (?, ?)", (str(result.id), result.model_dump_json(exclude_unset=True)))
     if overlay is not None:
         result.grad_cam = overlay
@@ -379,20 +424,20 @@ def analyze(media: Media, file: UploadFile = File(...), grad_cam: bool = Form(Fa
 
 
 @app.get("/api/analysis/{analysis_id}")
-def analysis(analysis_id: UUID):
-    return read_result(analysis_id)
+def analysis(analysis_id: UUID, request: Request):
+    return read_result(analysis_id, request.state.workspace_user)
 
 
 @app.get("/api/history")
-def history(limit: int = Query(25, ge=1, le=100)):
-    with closing(connect()) as db:
+def history(request: Request, limit: int = Query(25, ge=1, le=100)):
+    with closing(connect(request.state.workspace_user)) as db:
         rows = db.execute("SELECT result FROM analyses ORDER BY rowid DESC LIMIT ?", (limit,)).fetchall()
     return [public_result(json.loads(row[0])) for row in rows]
 
 
 @app.get("/api/reports/{analysis_id}")
-def report(analysis_id: UUID):
-    return JSONResponse(read_result(analysis_id), headers={
+def report(analysis_id: UUID, request: Request):
+    return JSONResponse(read_result(analysis_id, request.state.workspace_user), headers={
         "Content-Disposition": f'attachment; filename="deepshield-{analysis_id}.json"'
     })
 

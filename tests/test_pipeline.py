@@ -89,6 +89,39 @@ def test_history_and_report_with_injected_service_result(client, monkeypatch):
     assert download.headers["content-disposition"].startswith("attachment")
 
 
+def test_account_history_is_private(client, monkeypatch):
+    monkeypatch.setenv("DEEPSHIELD_REQUIRE_AUTH", "1")
+    token = "integration-test-token-with-at-least-32-characters"
+    monkeypatch.setenv("DEEPSHIELD_AUTH_PROXY_TOKEN", token)
+
+    def headers(user):
+        return {"x-deepshield-user": user, "x-deepshield-proxy-token": token}
+
+    first = headers("user_AccountA")
+    other = headers("user_AccountB")
+    assert client.get("/api/history").status_code == 401
+    assert client.get("/api/history", headers={"x-deepshield-user": "user_AccountA"}).status_code == 401
+    assert client.get("/api/history", headers=headers("user_../outside")).status_code == 401
+    assert client.get("/health").status_code == 200
+
+    monkeypatch.setattr("backend.main.score_file", lambda *args: ({"real": 0.9}, [], []))
+    response = client.post("/api/analyze/image", headers=first,
+                           files={"file": ("test.png", png(), "image/png")})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    result = response.json()
+    assert client.get("/api/history", headers=first).json() == [result]
+    assert client.get("/api/history", headers=other).json() == []
+    for route in ("analysis", "reports"):
+        url = f"/api/{route}/{result['id']}"
+        assert client.get(url, headers=first).status_code == 200
+        assert client.get(url, headers=other).status_code == 404
+
+    monkeypatch.delenv("DEEPSHIELD_REQUIRE_AUTH")
+    assert client.get("/api/history", headers=first).status_code == 503
+    assert client.get("/api/history").json() == []
+
+
 def test_manifest_rejects_source_leakage(tmp_path):
     (tmp_path / "a.wav").write_bytes(b"a")
     (tmp_path / "b.wav").write_bytes(b"b")

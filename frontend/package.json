@@ -9,6 +9,7 @@
     "test:e2e": "node tests/e2e.mjs"
   },
   "dependencies": {
+    "@clerk/nextjs": "^7.15.3",
     "lucide-react": "^0.511.0",
     "next": "^16.0.0",
     "react": "^19.2.0",
