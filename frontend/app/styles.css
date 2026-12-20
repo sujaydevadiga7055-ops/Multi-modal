@@ -37,11 +37,11 @@ p {
   line-height: 1.65;
 }
 h2 {
-  font-size: 21px;
+  font-size: 25px;
   letter-spacing: -0.02em;
 }
 h3 {
-  font-size: 17px;
+  font-size: 21px;
 }
 small,
 .muted {
@@ -69,7 +69,7 @@ small,
   background: var(--bg);
   color: var(--ink);
   display: grid;
-  grid-template-columns: 272px minmax(0, 1fr);
+  grid-template-columns: clamp(260px, 18.5vw, 352px) minmax(0, 1fr);
 }
 .shell[data-theme="light"] {
   --bg: #f7f4f0;
@@ -130,7 +130,7 @@ small,
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 23px;
+  font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.055em;
   padding-left: 8px;
@@ -173,12 +173,12 @@ small,
   display: flex;
   gap: 11px;
   align-items: center;
-  min-height: 50px;
+  min-height: 54px;
   padding: 10px 12px;
   border: 1px solid transparent;
   border-radius: 8px;
   color: var(--muted);
-  font-size: 1.125rem;
+  font-size: 1.25rem;
   line-height: 1.4;
 }
 .sidebarBody a svg {
@@ -301,8 +301,8 @@ small,
   border: 1px solid transparent;
   padding: 11px 16px;
   font-weight: 700;
-  font-size: 14px;
-  min-height: 42px;
+  font-size: 16px;
+  min-height: 46px;
 }
 .primary {
   background: var(--accent);
@@ -403,10 +403,12 @@ small,
   color: var(--accent);
 }
 .card h3 {
+  font-size: clamp(22px, 1.5vw, 28px);
+  line-height: 1.2;
   margin: 18px 0 7px;
 }
 .card p {
-  font-size: 14px;
+  font-size: 16px;
   min-height: 45px;
 }
 .cardLink,
@@ -415,7 +417,7 @@ small,
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
 }
 .cardLink {
@@ -806,7 +808,7 @@ footer span {
   background: var(--panel);
   color: var(--ink);
   box-shadow: var(--shadow);
-  font-size: 1.125rem;
+  font-size: 1.25rem;
   font-weight: 700;
 }
 
@@ -851,7 +853,7 @@ footer span {
   background: color-mix(in srgb, var(--accentSurface), var(--panel) 60%);
 }
 
-@media (max-width: 850px) {
+@media (max-width: 1050px) {
   .studioHero h1 {
     max-width: 92%;
   }
@@ -864,7 +866,7 @@ footer span {
     flex-direction: column;
     gap: 6px;
     padding: 9px 4px;
-    font-size: 1rem;
+    font-size: 1.0625rem;
   }
 
   .studioModeArrow {
