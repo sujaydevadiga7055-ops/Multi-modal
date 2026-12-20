@@ -113,7 +113,7 @@ async function get<T>(path: string, init?: RequestInit): Promise<T> {
 
 export default function Home() {
   const [page, setPage] = useState<Page>("home");
-  const [theme, setTheme] = useState("dark");
+  const [theme, setTheme] = useState("light");
   const [menu, setMenu] = useState(false);
   const [models, setModels] = useState<Model[]>([]);
   const [studioMedia, setStudioMedia] = useState<Media>("image");
@@ -145,7 +145,7 @@ export default function Home() {
       setSelected(undefined);
     };
     sync();
-    setTheme(localStorage.getItem("deepshield-theme") ?? "dark");
+    setTheme(localStorage.getItem("deepshield-theme") ?? "light");
     void refresh();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
@@ -275,11 +275,22 @@ export default function Home() {
                 </div>
                 <Fingerprint className="studioPrint" aria-hidden="true" strokeWidth={0.8} />
               </section>
+              <h2 className="studioSectionTitle">Choose what to analyze</h2>
               <div className="studioModes" role="group" aria-label="Analysis type">
                 {(Object.keys(modalities) as Media[]).map((key) => {
                   const Icon = modalities[key].icon;
-                  return <button key={key} aria-pressed={studioMedia === key}
-                    onClick={() => setStudioMedia(key)}><Icon size={20} />{modalities[key].label}</button>;
+                  return (
+                    <button
+                      key={key}
+                      data-media={key}
+                      aria-pressed={studioMedia === key}
+                      onClick={() => setStudioMedia(key)}
+                    >
+                      <span className="studioModeIcon"><Icon size={23} /></span>
+                      <span>{modalities[key].label}</span>
+                      <ArrowRight className="studioModeArrow" size={16} />
+                    </button>
+                  );
                 })}
               </div>
               <Analyzer key={studioMedia} embedded media={studioMedia}

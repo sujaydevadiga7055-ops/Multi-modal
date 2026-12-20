@@ -18,6 +18,7 @@ try {
   });
   await page.goto(app);
   await page.getByRole("heading", { name: "Examine the evidence." }).waitFor();
+  assert.equal(await page.locator(".shell").getAttribute("data-theme"), "light");
   await page.getByRole("link", { name: "Open workspace" }).click();
   await page.getByRole("heading", { name: "Media forensics studio" }).waitFor();
   await page.getByRole("link", { name: "Audio analysis", exact: true }).click();
@@ -43,10 +44,10 @@ try {
     .first()
     .click();
   await page.getByRole("link", { name: "Report", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   assert.equal(
     await page.locator(".shell").getAttribute("data-theme"),
-    "light",
+    "dark",
   );
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -64,7 +65,7 @@ try {
     ),
   );
   console.log(
-    "Desktop upload, real inference, history, report download, light theme and mobile navigation passed.",
+    "Desktop upload, real inference, history, report download, theme switching and mobile navigation passed.",
   );
 } finally {
   await browser.close();
