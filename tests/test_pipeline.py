@@ -51,6 +51,27 @@ def test_invalid_and_oversize_uploads(client, monkeypatch):
     assert client.post("/api/analyze/image", headers=headers, content=body).status_code == 413
 
 
+@pytest.mark.parametrize(("fake_score", "expected"), [(0.49, "real"), (0.51, "AI-generated")])
+def test_binary_clip_returns_higher_score(client, tmp_path, monkeypatch, fake_score, expected):
+    monkeypatch.delenv("DEEPSHIELD_IMAGE_MODEL", raising=False)
+    checkpoint = tmp_path / "models" / "image_binary" / "best.pth"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.touch()
+    scores = {"AI-generated": fake_score, "real": 1 - fake_score}
+
+    def predict(image, path):
+        assert path == checkpoint
+        return scores
+
+    monkeypatch.setattr("ml.image_binary.predict", predict)
+    response = client.post("/api/analyze/image", files={"file": ("test.png", png(), "image/png")})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["predicted_class"] == expected
+    assert result["probabilities"] == scores
+    assert result["calibrated"] is False
+
+
 def test_history_and_report_with_injected_service_result(client, monkeypatch):
     def score(path, media, checkpoint):
         assert path.is_file() and media == "image"

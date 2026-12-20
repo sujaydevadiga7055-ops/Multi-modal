@@ -66,8 +66,15 @@ class Result(BaseModel):
 
 def model_for(media):
     image_adapter = os.getenv("DEEPSHIELD_IMAGE_MODEL")
+    model_dir = Path(os.getenv("DEEPSHIELD_MODEL_DIR", "models"))
+    if media == "image" and (image_adapter == "clip-binary" or (
+        image_adapter is None and (model_dir / "image_binary/best.pth").is_file()
+    )):
+        return Model("image_binary/best.pth", "Fine-tuned CLIP image detector", "1",
+                     "Compares genuine and AI-generated images. Performance depends on source and generator.")
+
     if media == "image" and (image_adapter == "vision-fusion" or (
-        image_adapter is None and (Path(os.getenv("DEEPSHIELD_MODEL_DIR", "models")) / "image_foundation.pth").is_file()
+        image_adapter is None and (model_dir / "image_foundation.pth").is_file()
     )):
         return Model("image_foundation.pth", "Pretrained vision forensic classifier", "1",
                      "Coverage depends on the validated encoder combination and image sources.")
@@ -222,6 +229,9 @@ def score_file(path, media, checkpoint):
                 raise ValueError("Use a JPEG, PNG or WebP image up to 25 megapixels.")
             image.load()
             require_checkpoint(checkpoint)
+            if checkpoint.name == "best.pth" and checkpoint.parent.name == "image_binary":
+                from ml.image_binary import predict
+                return predict(image, checkpoint), [], []
             if checkpoint.name == "image_foundation.pth":
                 from ml.image_foundation import predict
                 return predict(image, checkpoint), [], []
@@ -313,8 +323,12 @@ def analyze(media: Media, file: UploadFile = File(...)):
     threshold = 0.65
     score_limitation = "Scores are uncalibrated. The 0.65 abstention threshold is provisional."
     checkpoint = artifact(model)
+    binary_image = media == "image" and model.file == "image_binary/best.pth"
+    if binary_image:
+        threshold = 0.5
+        score_limitation = "Scores are uncalibrated. The higher-scoring class is returned."
     sidecar = checkpoint.with_name(f"{checkpoint.name}.calibration.json")
-    if sidecar.is_file():
+    if sidecar.is_file() and not binary_image:
         try:
             from ml.calibration import apply_calibration
             calibration = load_calibration(sidecar, checkpoint)
