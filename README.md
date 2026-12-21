@@ -26,7 +26,6 @@ source .venv/bin/activate
 python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.7.1 torchvision==0.22.1
 python -m pip install -r requirements-dev.txt
 python scripts/download_models.py --include-asvspoof5 --accept-video-noncommercial
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8010
 ```
 
 Windows PowerShell
@@ -36,18 +35,17 @@ py -3.12 -m venv .venv
 .venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.7.1 torchvision==0.22.1
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .venv\Scripts\python.exe scripts/download_models.py --include-asvspoof5 --accept-video-noncommercial
-.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8010
 ```
 
-Use `--audio-only` if you prefer to omit the noncommercial video checkpoint. In a second terminal, run the frontend.
+Use `--audio-only` if you prefer to omit the noncommercial video checkpoint. Install the frontend dependencies once with `npm --prefix frontend ci`.
+
+Start both services from the project root with one command:
 
 ```bash
-cd frontend
-npm ci
-npm run dev -- --hostname 127.0.0.1
+node scripts/start.mjs
 ```
 
-Open `http://127.0.0.1:3000`. API documentation is at `http://127.0.0.1:8010/docs`. The frontend forwards requests to port 8010 by default. Use `DEEPSHIELD_API` at build and startup to change that destination. The old Streamlit source is retained as a local reference and is outside the v2 install.
+Open `http://localhost:3000` when the launcher reports that DeepShield is ready. Press Ctrl+C to stop both services. API documentation is at `http://127.0.0.1:8010/docs`. The launcher uses the existing model settings and synchronizes the backend account settings with the frontend's Next.js environment. The old Streamlit source is retained as a local reference and is outside the v2 install.
 
 ### Install or select models
 

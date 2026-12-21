@@ -16,24 +16,14 @@ In the project root, run this once to generate a proxy token, then paste its out
 .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-In the backend terminal, from the project root, run:
+Install frontend dependencies once with `npm --prefix frontend ci`. Then start both services from the project root:
 
 ```powershell
-$env:DEEPSHIELD_REQUIRE_AUTH = "1"
-$env:DEEPSHIELD_AUTH_PROXY_TOKEN = ((Get-Content .\frontend\.env.local |
-    Where-Object { $_ -match '^DEEPSHIELD_AUTH_PROXY_TOKEN=' }) -split '=', 2)[1]
-$env:DEEPSHIELD_IMAGE_MODEL = "clip-binary"
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8010
+node scripts/start.mjs
 ```
 
-In the frontend terminal, start from the project root:
+The launcher reads the Next.js environment and passes the required account settings to the backend.
 
-```powershell
-cd frontend
-npm ci
-npm run dev -- --hostname localhost
-```
-
-Open `http://localhost:3000` using the hostname configured above. Sign in or create an account and open the account menu from the header. The provider configuration controls which identifiers and verification methods appear. Keep the backend private. For production, use the public Clerk publishable key when building Next.js and supply secrets to the running services through your deployment secret store.
+Open `http://localhost:3000` after the launcher reports that DeepShield is ready. Sign in or create an account and open the account menu from the header. The provider configuration controls which identifiers and verification methods appear. Keep the backend private. For production, use the public Clerk publishable key when building Next.js and supply secrets to the running services through your deployment secret store.
 
 The browser uses the Next.js gateway, which verifies the Clerk session and sends identity to FastAPI over a private server-to-server connection. Both services must receive the same proxy token. Session cookies and authorization headers are stripped from requests forwarded to FastAPI. The authenticated history database is separate for each account. Existing local history remains in its original database and is available in local mode.
