@@ -34,7 +34,7 @@ const modalities = {
   audio: {
     label: "Audio",
     icon: AudioLines,
-    formats: ".wav,.mp3,.flac,.m4a,.ogg",
+    formats: ".wav,.mp3,.flac,.m4a,.ogg,.opus,.amr,.aac,.mpeg,.mp4,.3gp",
     description:
       "Inspect speech for evidence of synthesis or voice manipulation.",
   },

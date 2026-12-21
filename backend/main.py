@@ -24,6 +24,7 @@ from starlette.datastructures import Headers, MutableHeaders
 
 from backend import accounts
 
+LFCC_AUDIO_CHECKPOINT = "deepshield-audio-lfcc-tuned.npz"
 DINOV2_VIDEO_CHECKPOINT = "video_dinov2/final.pth"
 
 Media = Literal["image", "audio", "video"]
@@ -47,7 +48,7 @@ MODELS = {
 }
 TYPES = {
     "image": {"image/jpeg", "image/png", "image/webp"},
-    "audio": {"audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/flac", "audio/x-flac", "audio/mp4", "audio/x-m4a", "audio/m4a", "video/mp4"},
+    "audio": {"audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/flac", "audio/x-flac", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac", "audio/opus", "audio/amr", "video/mp4", "video/mpeg", "video/3gpp", "audio/3gpp", "application/ogg", "application/mp4"},
     "video": {"video/mp4", "video/quicktime", "video/x-msvideo", "video/webm", "application/mp4"},
 }
 
@@ -106,7 +107,13 @@ def model_for(media):
     if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "xception":
         return Model("xception_best.pth", "DeepfakeBench Xception", "v1.0.1",
                      "Noncommercial facial forgery model. Requires usable frontal faces.")
-    if media == "audio" and os.getenv("DEEPSHIELD_AUDIO_MODEL") == "xlsr":
+    audio_adapter = os.getenv("DEEPSHIELD_AUDIO_MODEL")
+    if media == "audio" and (audio_adapter == "lfcc" or (
+        audio_adapter is None and (model_dir / LFCC_AUDIO_CHECKPOINT).is_file()
+    )):
+        return Model(LFCC_AUDIO_CHECKPOINT, "Tuned LFCC audio detector", "1",
+                     "Analyzes speech. Performance varies across voices and recording conditions.")
+    if media == "audio" and audio_adapter == "xlsr":
         return Model("audio_xlsr.pth", "XLS-R speech authenticity detector", "1",
                      "Speech only. Coverage depends on training data.")
 
@@ -261,7 +268,7 @@ def copy_media(upload, path):
 
 def container_signature(header):
     return (
-        header.startswith((b"OggS", b"fLaC", b"ID3", b"\x1a\x45\xdf\xa3"))
+        header.startswith((b"OggS", b"fLaC", b"ID3", b"#!AMR", b"\x1a\x45\xdf\xa3"))
         or (len(header) >= 2 and header[0] == 255 and header[1] & 224 == 224)
         or (header.startswith(b"RIFF") and header[8:12] in (b"WAVE", b"AVI "))
         or header[4:8] in (b"ftyp", b"moov", b"mdat", b"wide")
@@ -321,6 +328,9 @@ def score_file(path, media, checkpoint):
     if media == "audio" and checkpoint.name in {"AASIST.pth", "AASIST-ASVspoof5.pth"}:
         from ml.forensics import predict_speech
         return predict_speech(path, checkpoint)
+    if media == "audio" and checkpoint.name == LFCC_AUDIO_CHECKPOINT:
+        from ml.audio_lfcc import predict
+        return predict(path, checkpoint)
     if media == "audio" and checkpoint.name == "audio_xlsr.pth":
         from ml.xlsr import predict
         return predict(path, checkpoint)
@@ -384,6 +394,7 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
     binary_image = media == "image" and model.file == "image_binary/best.pth"
     overlay = None
     binary_video = media == "video" and model.file == DINOV2_VIDEO_CHECKPOINT
+    binary_audio = media == "audio" and model.file == LFCC_AUDIO_CHECKPOINT
     try:
         with TemporaryDirectory(prefix="deepshield-") as directory:
             path = Path(directory) / "upload"
@@ -416,7 +427,7 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
         threshold = 0.5
         score_limitation = "Scores are uncalibrated. The higher-scoring class is returned."
     sidecar = checkpoint.with_name(f"{checkpoint.name}.calibration.json")
-    if sidecar.is_file() and not (binary_image or binary_video):
+    if sidecar.is_file() and not (binary_image or binary_video or binary_audio):
         try:
             from ml.calibration import apply_calibration
             calibration = load_calibration(sidecar, checkpoint)
@@ -428,8 +439,8 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
             raise HTTPException(503, "The model calibration file is invalid.") from exc
     label = max(scores, key=scores.__getitem__) if scores else "inconclusive"
     confidence = scores.get(label)
-    if binary_video:
-        if scores["real"] == scores["AI-generated"]:
+    if binary_video or binary_audio:
+        if confidence == 0.5:
             label, confidence = "inconclusive", None
         score_limitation = "Scores are uncalibrated. A tie is inconclusive."
     elif confidence is None or confidence < threshold:

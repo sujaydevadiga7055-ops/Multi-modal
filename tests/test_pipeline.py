@@ -186,12 +186,32 @@ def test_real_aasist_checkpoint(client, tmp_path, monkeypatch):
     if not checkpoint.is_file():
         pytest.skip("Download the upstream AASIST checkpoint to run CPU inference.")
     monkeypatch.setenv("DEEPSHIELD_MODEL_DIR", str(checkpoint.parent))
+    monkeypatch.setenv("DEEPSHIELD_AUDIO_MODEL", "aasist")
     wav = tmp_path / "signal.wav"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", str(wav)], check=True)
     response = client.post("/api/analyze/audio", files={"file": ("signal.wav", wav.read_bytes(), "audio/wav")})
     assert response.status_code == 200, response.text
     assert math.isclose(sum(response.json()["probabilities"].values()), 1.0)
     assert response.json()["timeline"]
+
+
+@pytest.mark.parametrize(("margin", "expected"), [(0.05, "real"), (0.2, "fake"), (0.1, "inconclusive")])
+def test_lfcc_audio_uses_checkpoint_cutoff(client, tmp_path, monkeypatch, margin, expected):
+    import numpy as np
+
+    checkpoint = tmp_path / "models/deepshield-audio-lfcc-tuned.npz"
+    checkpoint.parent.mkdir()
+    np.savez(checkpoint, mean=np.zeros(60), scale=np.ones(60), weight=np.zeros((1, 60)),
+             bias=np.array([margin]), cutoff=0.1)
+    monkeypatch.delenv("DEEPSHIELD_AUDIO_MODEL", raising=False)
+    wav = tmp_path / "tone.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1",
+                    "-ac", "1", str(wav)], check=True)
+    response = client.post("/api/analyze/audio", files={"file": ("tone.wav", wav.read_bytes(), "audio/wav")})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["model"] == "Tuned LFCC audio detector"
+    assert result["predicted_class"] == expected
 
 
 @pytest.mark.parametrize(("real", "ai", "label", "confidence"), [

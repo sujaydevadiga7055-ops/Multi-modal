@@ -52,7 +52,7 @@ Open `http://localhost:3000` when the launcher reports that DeepShield is ready.
 `scripts/download_models.py` downloads from pinned upstream sources, checks SHA-256 before use, and leaves checkpoints out of Git. The video package accepts the DeepfakeBench noncommercial terms. PyTorch checkpoints are loaded as data-only state dictionaries. Restart the API after model changes to refresh its model cache.
 
 - **Image** Put an authorized, trained three-class state dict at `models/image_model_3class_v2.pth`. The expected class order is AI-generated, edited, real. Use the training pipeline below if the original checkpoint is unavailable.
-- **Audio** The default is `AASIST.pth`. Set `DEEPSHIELD_AUDIO_MODEL=asvspoof5` to use `AASIST-ASVspoof5.pth`, or `legacy-onnx` for the original `best_model.onnx` contract.
+- **Audio** Install the tuned LFCC checkpoint with `python scripts/install_audio_lfcc.py` once the release asset is available, or pass `--file` with a local copy. The app selects it automatically when installed. The fallback is `AASIST.pth`. Set `DEEPSHIELD_AUDIO_MODEL=asvspoof5` to use `AASIST-ASVspoof5.pth`, or `legacy-onnx` for the original `best_model.onnx` contract.
 - **Video** The default is `meso4Incep_best.pth`. For a trained full-frame temporal model from this repository, install `video_resnet_gru.pth` and set `DEEPSHIELD_VIDEO_MODEL=resnet-gru`.
 
 ### Docker
