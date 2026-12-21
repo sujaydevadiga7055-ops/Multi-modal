@@ -1,0 +1,2 @@
+transformers>=4.55,<5
+yacs==0.1.8

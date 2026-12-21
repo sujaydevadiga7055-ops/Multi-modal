@@ -1,0 +1,46 @@
+{
+  "scope": "small public demo image pilot; upstream training overlap is unverified",
+  "protocol": "fsd384-pscc640-v1",
+  "samples": 12,
+  "accuracy": 0.3333333333333333,
+  "coverage": 0.8333333333333334,
+  "per_class_recall": {
+    "AI-generated": 0.0,
+    "edited": 0.5,
+    "real": 0.5
+  },
+  "fsd_binary_accuracy": 0.4166666666666667,
+  "pscc_binary_accuracy": 0.5833333333333334,
+  "confusion_labels": [
+    "AI-generated",
+    "edited",
+    "real",
+    "inconclusive"
+  ],
+  "confusion_matrix": [
+    [
+      0,
+      3,
+      1,
+      0
+    ],
+    [
+      0,
+      2,
+      1,
+      1
+    ],
+    [
+      1,
+      0,
+      2,
+      1
+    ],
+    [
+      0,
+      0,
+      0,
+      0
+    ]
+  ]
+}

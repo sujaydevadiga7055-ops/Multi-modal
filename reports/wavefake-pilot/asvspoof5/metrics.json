@@ -1,0 +1,63 @@
+{
+  "status": "measured",
+  "scope": "pilot",
+  "modality": "audio",
+  "dataset": "WaveFake repository pilot",
+  "samples": 10,
+  "checkpoint": "AASIST-ASVspoof5.pth",
+  "checkpoint_sha256": "8f10fe1d1ce3ac62c19f00b86dfaf79f86f464301d23e08726b16b02edbb601c",
+  "threshold": 0.65,
+  "temperature": 1.0,
+  "accuracy": 0.5,
+  "balanced_accuracy": 0.5,
+  "macro_f1": 0.3333333333333333,
+  "coverage": 1.0,
+  "scored_samples": 10,
+  "errors": 0,
+  "per_class": {
+    "real": {
+      "precision": 0.5,
+      "recall": 1.0,
+      "f1": 0.6666666666666666,
+      "support": 5,
+      "false_positive_rate": 1.0,
+      "false_negative_rate": 0.0
+    },
+    "manipulated": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 5,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 1.0
+    }
+  },
+  "roc_auc_by_class_on_scored": {
+    "real": 0.9600000000000001,
+    "manipulated": 0.9600000000000001
+  },
+  "audio_eer_on_scored": 0.19999999999999996,
+  "latency_ms_median": 1659.6693975000107,
+  "confusion_labels": [
+    "real",
+    "manipulated",
+    "inconclusive"
+  ],
+  "confusion_matrix": [
+    [
+      5,
+      0,
+      0
+    ],
+    [
+      5,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0
+    ]
+  ]
+}

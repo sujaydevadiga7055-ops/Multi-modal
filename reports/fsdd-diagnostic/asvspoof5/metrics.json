@@ -1,0 +1,15 @@
+{
+  "scope": "single-class diagnostic on genuine short-digit recordings",
+  "source": "https://codeload.github.com/Jakobovski/free-spoken-digit-dataset/zip/26eb9aaf76e81b692f806f9140c2d2777410d7a1",
+  "checkpoint": "AASIST-ASVspoof5.pth",
+  "checkpoint_sha256": "8f10fe1d1ce3ac62c19f00b86dfaf79f86f464301d23e08726b16b02edbb601c",
+  "threshold": 0.65,
+  "recordings": 120,
+  "speakers": 6,
+  "genuine_accepted": 30,
+  "genuine_flagged": 0,
+  "inconclusive": 90,
+  "genuine_acceptance_rate": 0.25,
+  "false_flag_rate": 0.0,
+  "decision_coverage": 0.25
+}

@@ -12,7 +12,7 @@ from audio_predictor import predict_audio
 # ============================================================
 
 st.set_page_config(
-    page_title="DeepShield AI",
+    page_title="DeepShield",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -197,109 +197,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-# ============================================================
-# SESSION STATE
-# ============================================================
-
-if "logged_in" not in st.session_state:
-    st.session_state.logged_in = False
-
-
-# ============================================================
-# LOGIN PAGE
-# ============================================================
-
-if not st.session_state.logged_in:
-
-    st.markdown(
-        '<div class="login-container">',
-        unsafe_allow_html=True
-    )
-
-    # Logo
-
-    st.markdown(
-        '<div class="login-logo">🛡️</div>',
-        unsafe_allow_html=True
-    )
-
-    # Title
-
-    st.markdown(
-        '<div class="login-title">'
-        'DeepShield AI'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    # Subtitle
-
-    st.markdown(
-        '<div class="login-subtitle">'
-        'Multimodal Deepfake Detection System'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    # Username
-
-    username = st.text_input(
-        "Username",
-        placeholder="Enter your username"
-    )
-
-    # Password
-
-    password = st.text_input(
-        "Password",
-        type="password",
-        placeholder="Enter your password"
-    )
-
-    st.write("")
-
-    # Login button
-
-    if st.button(
-        "🔐  Sign In",
-        use_container_width=True
-    ):
-
-        if username == "admin" and password == "admin123":
-
-            st.session_state.logged_in = True
-
-            st.rerun()
-
-        else:
-
-            st.error(
-                "Invalid username or password."
-            )
-
-    # Login information
-
-    st.markdown(
-        '<div class="login-info">'
-        'Secure access to your AI media analysis dashboard'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '<div class="login-info">'
-        'Demo Login: admin / admin123'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.stop()
-
+st.info("This legacy viewer is for local use. The DeepShield v2 interface is documented in README.md.")
 
 # ============================================================
 # SIDEBAR NAVIGATION
@@ -309,7 +207,7 @@ with st.sidebar:
 
     st.markdown(
         '<div class="sidebar-title">'
-        '🛡️ DeepShield AI'
+        '🛡️ DeepShield'
         '</div>',
         unsafe_allow_html=True
     )
@@ -336,23 +234,13 @@ with st.sidebar:
 
     st.divider()
 
-    if st.button(
-        "Logout",
-        use_container_width=True
-    ):
-
-        st.session_state.logged_in = False
-
-        st.rerun()
-
-
 # ============================================================
 # DASHBOARD
 # ============================================================
 
 if page == "🏠 Dashboard":
 
-    st.title("Welcome to DeepShield AI")
+    st.title("Welcome to DeepShield")
 
     st.write(
         "A multimodal system for detecting "
@@ -831,7 +719,7 @@ elif page == "🎥 Video Analysis":
 st.markdown(
     """
     <div class="footer">
-        DeepShield AI • Multimodal Deepfake Detection System
+        DeepShield • Multimodal Deepfake Detection System
     </div>
     """,
     unsafe_allow_html=True

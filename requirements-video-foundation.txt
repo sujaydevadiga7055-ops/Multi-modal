@@ -1,0 +1,2 @@
+transformers>=4.55,<5
+timm>=1.0,<1.1
