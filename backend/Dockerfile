@@ -10,7 +10,9 @@ RUN --mount=type=secret,id=build_ca \
 COPY --chown=10001:10001 backend backend
 COPY --chown=10001:10001 ml ml
 COPY --chown=10001:10001 image_predictor.py audio_predictor.py ./
-ENV OMP_NUM_THREADS=2
-RUN useradd --create-home --uid 10001 deepshield && mkdir -p /app/var && chown deepshield /app/var
+ENV OMP_NUM_THREADS=2 HF_HOME=/app/cache/huggingface
+RUN useradd --create-home --uid 10001 deepshield \
+    && mkdir -p /app/var /app/cache/huggingface \
+    && chown deepshield /app/var /app/cache/huggingface
 USER deepshield
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8010"]

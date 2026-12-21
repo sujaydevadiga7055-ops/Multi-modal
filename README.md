@@ -57,7 +57,7 @@ Open `http://localhost:3000` when the launcher reports that DeepShield is ready.
 
 ### Docker
 
-Install the checkpoints on the host first, then run `docker compose up --build` and open port 3000 on loopback. The backend is internal to the Compose network. Its container user (UID 10001) needs read access to mounted checkpoint and report directories. If your build uses an HTTPS proxy, supply the trusted CA bundle with a Compose build secret named `build_ca` for both services. It is mounted during dependency installation only.
+Install the checkpoints on the host first, then run `docker compose up --build` and open port 3000 on loopback. The backend is internal to the Compose network. The encoder cache is persisted across container replacements. Uploaded media stays transient. Before opening access beyond loopback, configure authentication and verify sign-in, image uploads, and video uploads against that deployment. Its container user (UID 10001) needs read access to mounted checkpoint and report directories. If your build uses an HTTPS proxy, supply the trusted CA bundle with a Compose build secret named `build_ca` for both services. It is mounted during dependency installation only.
 
 ## API
 

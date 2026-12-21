@@ -4,6 +4,7 @@ from base64 import b64encode
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
+from threading import Lock
 
 import torch
 from PIL import Image, ImageOps
@@ -13,12 +14,14 @@ from torch.nn import functional as F
 
 ENCODER = "openai/clip-vit-large-patch14"
 LABELS = ("Real", "AI-generated")
+LOAD_LOCK = Lock()
 
 
 @lru_cache(maxsize=1)
 @torch.inference_mode(False)
 def load(checkpoint):
-    from transformers import CLIPImageProcessor, CLIPVisionModel
+    from safetensors import safe_open
+    from transformers import CLIPImageProcessor, CLIPVisionConfig, CLIPVisionModel
 
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
     if state["encoder"] != ENCODER or tuple(state["labels"]) != LABELS:
@@ -34,10 +37,16 @@ def load(checkpoint):
     processor = CLIPImageProcessor.from_pretrained(
         directory / "preprocessor", local_files_only=True,
     )
-    encoder = CLIPVisionModel.from_pretrained(
-        encoder_path, local_files_only=True, use_safetensors=True,
-    )
-    vision = getattr(encoder, "vision_model", encoder)
+    config = CLIPVisionConfig.from_pretrained(encoder_path, local_files_only=True)
+    with torch.device("meta"):
+        encoder = CLIPVisionModel(config)
+    # The upstream archive also contains a text encoder. Only read vision tensors.
+    with safe_open(encoder_path / "model.safetensors", framework="pt", device="cpu") as archive:
+        weights = {name: archive.get_tensor(name) for name in encoder.state_dict()}
+        encoder.load_state_dict(weights, assign=True)
+    vision = encoder.vision_model
+    positions = vision.embeddings.position_ids
+    vision.embeddings.position_ids = torch.arange(positions.shape[-1], device="cpu").expand_as(positions)
     vision.encoder.layers[-1].load_state_dict(state["last_vision_block"])
     head = nn.Linear(encoder.config.hidden_size, 1)
     head.load_state_dict(state["head"])
@@ -49,7 +58,8 @@ def load(checkpoint):
 
 
 def prepare(image, checkpoint):
-    processor, encoder, head, device = load(Path(checkpoint).resolve())
+    with LOAD_LOCK:
+        processor, encoder, head, device = load(Path(checkpoint).resolve())
     image = ImageOps.exif_transpose(image).convert("RGB")
     pixels = processor(images=image, return_tensors="pt")["pixel_values"].to(device)
     return processor, encoder, head, pixels
