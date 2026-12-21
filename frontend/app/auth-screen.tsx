@@ -4,11 +4,11 @@ import { ArrowRight, Fingerprint, ShieldCheck } from "lucide-react";
 
 const appearance = {
   variables: {
-    colorPrimary: "#145d48",
+    colorPrimary: "#ac3328",
     colorBackground: "#fffdfa",
-    colorForeground: "#24322c",
-    colorInput: "#f0f6f1",
-    colorInputForeground: "#24322c",
+    colorForeground: "#261f23",
+    colorInput: "#fcf7f3",
+    colorInputForeground: "#261f23",
     borderRadius: "0.875rem",
   },
   elements: {
@@ -24,7 +24,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const local = process.env.DEEPSHIELD_AUTH_MODE === "local";
 
   return (
-    <main className={local ? "authScreen authScreenLocal" : "authScreen"}>
+    <main className="authScreen">
       <div className="authCard">
         <section className="authBrand">
           <Fingerprint className="authPrint" aria-hidden="true" strokeWidth={0.75} />
