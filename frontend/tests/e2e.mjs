@@ -29,7 +29,7 @@ try {
   );
   await page.getByRole("button", { name: "Run analysis" }).click();
   const analysis = await (await analysisResponse).json();
-  const verdict = page.locator(".audioVerdict");
+  const verdict = page.locator(".mediaVerdict");
   await verdict.waitFor({ timeout: 45_000 });
   assert.match(await verdict.textContent(), /^(Real|Fake|Inconclusive)$/);
   assert.equal(await page.locator(".result meter").count(), 0);

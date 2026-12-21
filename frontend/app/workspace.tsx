@@ -702,7 +702,7 @@ function Analyzer({
   );
 }
 
-function audioVerdict(prediction: string) {
+function verdictFor(prediction: string) {
   switch (prediction.toLowerCase()) {
     case "real":
       return { label: "Real", icon: CircleCheck, tone: "real" };
@@ -711,6 +711,8 @@ function audioVerdict(prediction: string) {
     case "ai-generated":
     case "synthetic":
       return { label: "Fake", icon: CircleX, tone: "fake" };
+    case "edited":
+      return { label: "Edited", icon: CircleHelp, tone: "inconclusive" };
     default:
       return { label: "Inconclusive", icon: CircleHelp, tone: "inconclusive" };
   }
@@ -731,7 +733,7 @@ function HistoryList({
         <li key={item.id}>
           <button onClick={() => select(item)}>
             <span>{names[item.media]}</span>
-            <strong>{item.media === "audio" ? audioVerdict(item.predicted_class).label : item.predicted_class}</strong>
+            <strong>{verdictFor(item.predicted_class).label}</strong>
             <span>{Math.round(item.processing_ms)} ms</span>
             <ArrowRight size={16} />
           </button>
@@ -750,21 +752,20 @@ function ResultView({
 }) {
   const [time, setTime] = useState<number>();
   const timeline = result.timeline;
+  const { label, icon: Icon, tone } = verdictFor(result.predicted_class);
+  const heading = (
+    <h2 className="mediaVerdict" data-tone={tone}>
+      <Icon size={32} aria-hidden="true" />
+      {label}
+    </h2>
+  );
   if (result.media === "audio") {
-    const { label, icon: Icon, tone } = audioVerdict(result.predicted_class);
-    return (
-      <section className="panel result" aria-live="polite">
-        <h2 className="audioVerdict" data-tone={tone}>
-          <Icon size={32} aria-hidden="true" />
-          {label}
-        </h2>
-      </section>
-    );
+    return <section className="panel result" aria-live="polite">{heading}</section>;
   }
   return (
     <section className="panel result" aria-live="polite">
       <div className="headingRow">
-        <h2>{result.predicted_class}</h2>
+        {heading}
         <a className="secondary" href={`/api/reports/${result.id}`}>
           <ArrowDownToLine size={17} /> Report
         </a>
@@ -779,14 +780,16 @@ function ResultView({
         </p>
       )}
       <div className="scores">
-        {Object.entries(result.probabilities).map(([label, score]) => (
-          <label key={label}>
-            <span>{label}</span>
-            <meter min={0} max={1} value={score}>
+        {Object.entries(result.probabilities).map(([className, score]) => (
+          <div className="scoreTile" key={className} data-tone={verdictFor(className).tone}>
+            <div>
+              <span>{className.toLowerCase() === "real" ? "Real" : className}</span>
+              <strong>{pct(score)}</strong>
+            </div>
+            <meter aria-label={className} min={0} max={1} value={score}>
               {pct(score)}
             </meter>
-            <strong>{pct(score)}</strong>
-          </label>
+          </div>
         ))}
       </div>
       {result.grad_cam && (
