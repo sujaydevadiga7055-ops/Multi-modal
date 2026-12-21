@@ -170,7 +170,7 @@ export default function Home({ accountsEnabled = false, localAccount }: {
           <span className="brandMark">
             <ShieldCheck size={22} />
           </span>{" "}
-          DeepShield <strong>AI</strong>
+          DeepShield
         </a>
         <div className="sidebarBody">
           <span className="navLabel">Workspace</span>
@@ -203,7 +203,7 @@ export default function Home({ accountsEnabled = false, localAccount }: {
             >
               <Menu size={19} />
             </button>
-            <span>DeepShield AI</span>
+            <span>DeepShield</span>
             <span aria-hidden>/</span>
             <strong>{names[page]}</strong>
           </div>
@@ -409,7 +409,7 @@ export default function Home({ accountsEnabled = false, localAccount }: {
             </>
           )}
           <footer>
-            <ShieldCheck size={15} /> DeepShield AI{" "}
+            <ShieldCheck size={15} /> DeepShield{" "}
             <span>Probabilistic media analysis</span>
           </footer>
         </div>

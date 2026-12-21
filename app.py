@@ -12,7 +12,7 @@ from audio_predictor import predict_audio
 # ============================================================
 
 st.set_page_config(
-    page_title="DeepShield AI",
+    page_title="DeepShield",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -197,7 +197,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-st.info("This legacy viewer is for local use. The DeepShield AI v2 interface is documented in README.md.")
+st.info("This legacy viewer is for local use. The DeepShield v2 interface is documented in README.md.")
 
 # ============================================================
 # SIDEBAR NAVIGATION
@@ -207,7 +207,7 @@ with st.sidebar:
 
     st.markdown(
         '<div class="sidebar-title">'
-        '🛡️ DeepShield AI'
+        '🛡️ DeepShield'
         '</div>',
         unsafe_allow_html=True
     )
@@ -240,7 +240,7 @@ with st.sidebar:
 
 if page == "🏠 Dashboard":
 
-    st.title("Welcome to DeepShield AI")
+    st.title("Welcome to DeepShield")
 
     st.write(
         "A multimodal system for detecting "
@@ -719,7 +719,7 @@ elif page == "🎥 Video Analysis":
 st.markdown(
     """
     <div class="footer">
-        DeepShield AI • Multimodal Deepfake Detection System
+        DeepShield • Multimodal Deepfake Detection System
     </div>
     """,
     unsafe_allow_html=True

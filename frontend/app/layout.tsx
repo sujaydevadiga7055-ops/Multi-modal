@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import "./styles.css";
 
 export const metadata: Metadata = {
-  title: "DeepShield AI | Media Authenticity",
+  title: "DeepShield | Media Authenticity",
   description: "Inspect image, audio, and video with local forensic models.",
 };
 

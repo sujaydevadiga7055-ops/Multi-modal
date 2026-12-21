@@ -30,7 +30,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           <Fingerprint className="authPrint" aria-hidden="true" strokeWidth={0.75} />
           <div className="authWordmark">
             <span><ShieldCheck size={24} aria-hidden="true" /></span>
-            DeepShield AI
+            DeepShield
           </div>
           <h1>{signingIn ? "Welcome back." : "Create your workspace."}</h1>
           <p>

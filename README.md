@@ -1,6 +1,6 @@
-# DeepShield AI
+# DeepShield
 
-DeepShield AI is a local media-forensics workspace with a Next.js frontend and a FastAPI backend. It processes uploads on the machine running the API and keeps result metadata in SQLite. Scores are probabilistic evidence and may be inconclusive.
+DeepShield is a local media-forensics workspace with a Next.js frontend and a FastAPI backend. It processes uploads on the machine running the API and keeps result metadata in SQLite. Scores are probabilistic evidence and may be inconclusive.
 
 ## Current model coverage
 

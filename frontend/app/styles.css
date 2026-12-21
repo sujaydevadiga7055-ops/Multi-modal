@@ -137,10 +137,6 @@ small,
   padding-left: 8px;
   white-space: nowrap;
 }
-.brand strong {
-  color: var(--accent);
-  margin-left: -4px;
-}
 .brandMark,
 .tileIcon {
   display: inline-grid;

@@ -1,4 +1,4 @@
-# DeepShield AI v2 progress
+# DeepShield v2 progress
 
 ## Implemented and checked
 

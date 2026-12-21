@@ -28,7 +28,7 @@ LFCC_AUDIO_CHECKPOINT = "deepshield-audio-lfcc-tuned.npz"
 DINOV2_VIDEO_CHECKPOINT = "video_dinov2/final.pth"
 
 Media = Literal["image", "audio", "video"]
-app = FastAPI(title="DeepShield AI", version="2.0.0")
+app = FastAPI(title="DeepShield", version="2.0.0")
 WORKERS = BoundedSemaphore(2)
 app.include_router(accounts.router)
 
@@ -369,7 +369,7 @@ def load_calibration(path, checkpoint):
 
 def require_checkpoint(path):
     if not path.is_file():
-        raise HTTPException(503, f"Model checkpoint unavailable. Install {path.name} and restart DeepShield AI.")
+        raise HTTPException(503, f"Model checkpoint unavailable. Install {path.name} and restart DeepShield.")
 
 
 @app.get("/health")
