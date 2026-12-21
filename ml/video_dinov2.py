@@ -23,12 +23,10 @@ def load(checkpoint, mtime):
     from transformers import AutoImageProcessor, Dinov2Config, Dinov2Model
 
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    cutoff = float(state["cutoff"])
     if (
         state["encoder"] != ENCODER or state["labels"] != ["Real", AI_LABEL]
         or state["sampling"] != "sequential-first-90-percent-v1"
         or state["frames_per_video"] != 8 or state.get("epochs_this_run") != 10
-        or not 0 < cutoff < 1
     ):
         raise RuntimeError("Unsupported DINOv2 video checkpoint.")
 
@@ -78,7 +76,7 @@ def load(checkpoint, mtime):
     head = nn.Linear(encoder.config.hidden_size * 3, 1)
     head.load_state_dict(state["head"])
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    return processor, encoder.to(device).eval(), head.to(device).eval(), device, cutoff
+    return processor, encoder.to(device).eval(), head.to(device).eval(), device
 
 
 def read_frames(path, frame_count=8):
@@ -109,7 +107,7 @@ def read_frames(path, frame_count=8):
 @torch.inference_mode()
 def predict(path, checkpoint):
     checkpoint = Path(checkpoint).resolve()
-    processor, encoder, head, device, _ = load(checkpoint, checkpoint.stat().st_mtime_ns)
+    processor, encoder, head, device = load(checkpoint, checkpoint.stat().st_mtime_ns)
     pixels = processor(images=read_frames(path), return_tensors="pt")["pixel_values"].to(device)
     with torch.autocast("cuda", dtype=torch.float16, enabled=device.type == "cuda"):
         tokens = encoder(pixel_values=pixels).last_hidden_state
@@ -118,10 +116,3 @@ def predict(path, checkpoint):
     feature = torch.cat((cls.mean(dim=0), cls.std(dim=0), patches.mean(dim=0)))
     score = head(feature).sigmoid().item()
     return {"real": 1.0 - score, AI_LABEL: score}, [], ["Scored eight sampled video frames."]
-
-
-def decision(scores, checkpoint):
-    checkpoint = checkpoint.resolve()
-    *_, cutoff = load(checkpoint, checkpoint.stat().st_mtime_ns)
-    label = AI_LABEL if scores[AI_LABEL] >= cutoff else "real"
-    return label, cutoff

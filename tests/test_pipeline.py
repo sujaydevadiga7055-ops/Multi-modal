@@ -154,23 +154,28 @@ def test_real_aasist_checkpoint(client, tmp_path, monkeypatch):
     assert response.json()["timeline"]
 
 
-def test_dinov2_uses_saved_ai_cutoff(client, tmp_path, monkeypatch):
+@pytest.mark.parametrize(("real", "ai", "label", "confidence"), [
+    (0.72, 0.28, "real", 0.72),
+    (0.49, 0.51, "AI-generated", 0.51),
+    (0.50, 0.50, "inconclusive", None),
+])
+def test_dinov2_uses_higher_score(client, tmp_path, monkeypatch, real, ai, label, confidence):
     checkpoint = tmp_path / "models/video_dinov2/final.pth"
     checkpoint.parent.mkdir(parents=True)
     checkpoint.touch()
     monkeypatch.delenv("DEEPSHIELD_VIDEO_MODEL", raising=False)
-    monkeypatch.setattr("ml.video_dinov2.load", lambda *_: (None, None, None, None, 0.225))
     monkeypatch.setattr(
         "backend.main.score_file",
-        lambda *_: ({"real": 0.7, "AI-generated": 0.3}, [], []),
+        lambda *_: ({"real": real, "AI-generated": ai}, [], []),
     )
 
     response = client.post("/api/analyze/video", files={"file": ("clip.mp4", b"clip", "video/mp4")})
     assert response.status_code == 200
     result = response.json()
     assert result["model"] == "Fine-tuned DINOv2 video detector"
-    assert result["predicted_class"] == "AI-generated"
-    assert result["confidence"] == 0.3
+    assert result["predicted_class"] == label
+    assert result["confidence"] == confidence
+    assert result["probabilities"] == {"real": real, "AI-generated": ai}
 
 
 def test_real_video_face_checkpoint(client, tmp_path, monkeypatch):

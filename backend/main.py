@@ -367,7 +367,7 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
     checkpoint = artifact(model)
     binary_image = media == "image" and model.file == "image_binary/best.pth"
     overlay = None
-    video_decision = None
+    binary_video = media == "video" and model.file == DINOV2_VIDEO_CHECKPOINT
     try:
         with TemporaryDirectory(prefix="deepshield-") as directory:
             path = Path(directory) / "upload"
@@ -380,9 +380,6 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
                 findings = [] if overlay else ["Grad-CAM found no regions supporting the predicted class."]
             else:
                 scores, timeline, findings = score_file(path, media, checkpoint)
-                if media == "video" and model.file == DINOV2_VIDEO_CHECKPOINT:
-                    from ml.video_dinov2 import decision
-                    video_decision = decision(scores, checkpoint)
     except (ValueError, UnidentifiedImageError, Image.DecompressionBombError, subprocess.TimeoutExpired) as exc:
         raise HTTPException(422, "Media could not be processed within the supported format or resource limits.") from exc
     except HTTPException:
@@ -403,7 +400,7 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
         threshold = 0.5
         score_limitation = "Scores are uncalibrated. The higher-scoring class is returned."
     sidecar = checkpoint.with_name(f"{checkpoint.name}.calibration.json")
-    if sidecar.is_file() and not binary_image and video_decision is None:
+    if sidecar.is_file() and not (binary_image or binary_video):
         try:
             from ml.calibration import apply_calibration
             calibration = load_calibration(sidecar, checkpoint)
@@ -415,12 +412,12 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
             raise HTTPException(503, "The model calibration file is invalid.") from exc
     label = max(scores, key=scores.__getitem__) if scores else "inconclusive"
     confidence = scores.get(label)
-    if confidence is None or confidence < threshold:
+    if binary_video:
+        if scores["real"] == scores["AI-generated"]:
+            label, confidence = "inconclusive", None
+        score_limitation = "Scores are uncalibrated. A tie is inconclusive."
+    elif confidence is None or confidence < threshold:
         label = "inconclusive"
-    if video_decision is not None:
-        label, cutoff = video_decision
-        confidence = scores[label]
-        score_limitation = f"Scores are uncalibrated. The saved AI-generated cutoff is {cutoff:.2%}."
     if media == "video" and "manipulated" in scores:
         scores = {"real": scores["real"], "fake": scores["manipulated"]}
         if label == "manipulated":
