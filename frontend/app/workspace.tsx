@@ -732,12 +732,7 @@ function ResultView({
   return (
     <section className="panel result" aria-live="polite">
       <div className="headingRow">
-        <div>
-          <span className="eyebrow">
-            {result.model} · {result.version}
-          </span>
-          <h2>{result.predicted_class}</h2>
-        </div>
+        <h2>{result.predicted_class}</h2>
         <a className="secondary" href={`/api/reports/${result.id}`}>
           <ArrowDownToLine size={17} /> Report
         </a>
