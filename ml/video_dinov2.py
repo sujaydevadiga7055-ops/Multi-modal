@@ -1,6 +1,7 @@
 """Run the exported Kaggle DINOv2 video classifier."""
 
 from functools import lru_cache
+import json
 from pathlib import Path
 
 import cv2
@@ -17,7 +18,9 @@ AI_LABEL = "AI-generated"
 @lru_cache(maxsize=1)
 @torch.inference_mode(False)
 def load(checkpoint, mtime):
-    from transformers import AutoImageProcessor, Dinov2Model
+    from huggingface_hub import snapshot_download
+    from safetensors.torch import load_file
+    from transformers import AutoImageProcessor, Dinov2Config, Dinov2Model
 
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
     cutoff = float(state["cutoff"])
@@ -32,13 +35,26 @@ def load(checkpoint, mtime):
     processor = AutoImageProcessor.from_pretrained(checkpoint.parent / "preprocessor", local_files_only=True)
     source = checkpoint.parent / "encoder"
     revision = state.get("encoder_revision")
-    options = {"use_safetensors": True}
-    if source.is_dir():
-        options["local_files_only"] = True
-    else:
-        source = ENCODER
-        options["revision"] = revision
-    encoder = Dinov2Model.from_pretrained(source, **options)
+    shared = checkpoint.parent.parent / "image_fusion_assets" / "dino"
+    if not source.is_dir() and (shared / "provenance.json").is_file():
+        provenance = json.loads((shared / "provenance.json").read_text())
+        if (
+            provenance.get("repository") == ENCODER
+            and (revision is None or provenance.get("revision") == revision)
+            and (shared / "config.json").is_file()
+            and (shared / "model.safetensors").is_file()
+        ):
+            source = shared
+    if not source.is_dir():
+        source = Path(snapshot_download(
+            ENCODER, revision=revision,
+            allow_patterns=["config.json", "model.safetensors"],
+        ))
+    config = Dinov2Config.from_pretrained(source, local_files_only=True)
+    # Assign every tensor explicitly instead of relying on the lazy device loader.
+    with torch.device("meta"):
+        encoder = Dinov2Model(config)
+    encoder.load_state_dict(load_file(source / "model.safetensors"), assign=True)
     layers = getattr(encoder.encoder, "layer", None)
     if layers is None:
         layers = encoder.encoder.layers

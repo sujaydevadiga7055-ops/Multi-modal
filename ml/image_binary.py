@@ -71,14 +71,21 @@ def predict(image, checkpoint):
 
 def predict_with_grad_cam(image, checkpoint):
     processor, encoder, head, pixels = prepare(image, checkpoint)
-    pixels.requires_grad_(True)
+    vision = getattr(encoder, "vision_model", encoder)
+    layers = vision.encoder.layers
     with torch.autocast(pixels.device.type, enabled=pixels.is_cuda):
-        output = encoder(pixel_values=pixels, output_hidden_states=True)
-        logit = head(F.normalize(output.pooler_output.float(), dim=1))
+        # Grad-CAM targets the final block's input. Earlier blocks only
+        # supply those activations and do not need autograd bookkeeping.
+        with torch.no_grad():
+            tokens = vision.pre_layrnorm(vision.embeddings(pixels))
+            for layer in layers[:-1]:
+                tokens = layer(tokens, attention_mask=None, causal_attention_mask=None)[0]
+        tokens.requires_grad_(True)
+        final = layers[-1](tokens, attention_mask=None, causal_attention_mask=None)[0]
+        pooled = vision.post_layernorm(final[:, 0]).float()
+        logit = head(F.normalize(pooled, dim=1))
     scores = class_scores(logit)
 
-    # The final block's input patches can influence its pooled CLS output.
-    tokens = output.hidden_states[-2]
     target = logit if scores["AI-generated"] >= scores["real"] else -logit
     gradients, = torch.autograd.grad(target, tokens)
     weights = gradients[0, 1:].float().mean(dim=0)
