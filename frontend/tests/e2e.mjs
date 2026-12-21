@@ -24,26 +24,25 @@ try {
   await page.getByRole("link", { name: "Audio analysis", exact: true }).click();
   await page.getByRole("heading", { name: "Upload media" }).waitFor();
   await page.locator("input[type=file]").setInputFiles(sample);
+  const analysisResponse = page.waitForResponse(
+    (response) => response.url().endsWith("/api/analyze/audio") && response.ok(),
+  );
   await page.getByRole("button", { name: "Run analysis" }).click();
-  await page.getByText("Top model score").waitFor({ timeout: 45_000 });
-  const report = page.getByRole("link", { name: "Report", exact: true });
-  const path = await report.getAttribute("href");
-  assert.match(path, /^\/api\/reports\/[a-f0-9-]+$/);
-  const downloadPromise = page.waitForEvent("download");
-  await report.click();
-  const download = await downloadPromise;
-  assert.match(download.suggestedFilename(), /^deepshield-.*\.json$/);
-  const data = await (
-    await page.request.get(new URL(path, app).toString())
-  ).json();
+  const analysis = await (await analysisResponse).json();
+  const verdict = page.locator(".audioVerdict");
+  await verdict.waitFor({ timeout: 45_000 });
+  assert.match(await verdict.textContent(), /^(Real|Fake|Inconclusive)$/);
+  assert.equal(await page.locator(".result meter").count(), 0);
+  const report = await page.request.get(new URL(`/api/reports/${analysis.id}`, app).toString());
+  assert.match(report.headers()["content-disposition"], /attachment.*deepshield-.*\.json/);
+  const data = await report.json();
   assert.equal(data.media, "audio");
-  assert.equal(typeof data.confidence, "number");
   await page.getByRole("link", { name: "History", exact: true }).click();
   await page
     .getByRole("button", { name: /Audio analysis/ })
     .first()
     .click();
-  await page.getByRole("link", { name: "Report", exact: true }).waitFor();
+  await verdict.waitFor();
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   assert.equal(
     await page.locator(".shell").getAttribute("data-theme"),
@@ -65,7 +64,7 @@ try {
     ),
   );
   console.log(
-    "Desktop upload, real inference, history, report download, theme switching and mobile navigation passed.",
+    "Desktop upload, real inference, history, report API, theme switching and mobile navigation passed.",
   );
 } finally {
   await browser.close();

@@ -8,7 +8,9 @@ import {
   ArrowDownToLine,
   ArrowRight,
   AudioLines,
+  CircleCheck,
   CircleHelp,
+  CircleX,
   Film,
   Fingerprint,
   FlaskConical,
@@ -700,6 +702,20 @@ function Analyzer({
   );
 }
 
+function audioVerdict(prediction: string) {
+  switch (prediction.toLowerCase()) {
+    case "real":
+      return { label: "Real", icon: CircleCheck, tone: "real" };
+    case "manipulated":
+    case "fake":
+    case "ai-generated":
+    case "synthetic":
+      return { label: "Fake", icon: CircleX, tone: "fake" };
+    default:
+      return { label: "Inconclusive", icon: CircleHelp, tone: "inconclusive" };
+  }
+}
+
 function HistoryList({
   history,
   select,
@@ -715,7 +731,7 @@ function HistoryList({
         <li key={item.id}>
           <button onClick={() => select(item)}>
             <span>{names[item.media]}</span>
-            <strong>{item.predicted_class}</strong>
+            <strong>{item.media === "audio" ? audioVerdict(item.predicted_class).label : item.predicted_class}</strong>
             <span>{Math.round(item.processing_ms)} ms</span>
             <ArrowRight size={16} />
           </button>
@@ -734,6 +750,17 @@ function ResultView({
 }) {
   const [time, setTime] = useState<number>();
   const timeline = result.timeline;
+  if (result.media === "audio") {
+    const { label, icon: Icon, tone } = audioVerdict(result.predicted_class);
+    return (
+      <section className="panel result" aria-live="polite">
+        <h2 className="audioVerdict" data-tone={tone}>
+          <Icon size={32} aria-hidden="true" />
+          {label}
+        </h2>
+      </section>
+    );
+  }
   return (
     <section className="panel result" aria-live="polite">
       <div className="headingRow">

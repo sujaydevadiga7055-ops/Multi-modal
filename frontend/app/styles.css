@@ -576,6 +576,26 @@ small,
   margin: 5px 0 0;
   font-size: 30px;
 }
+
+.result .audioVerdict {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+
+.audioVerdict svg {
+  color: var(--muted);
+}
+
+.audioVerdict[data-tone="real"] svg {
+  color: var(--ready);
+}
+
+.audioVerdict[data-tone="fake"] svg {
+  color: var(--danger);
+}
+
 .scores {
   display: grid;
   gap: 9px;
