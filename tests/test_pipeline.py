@@ -154,6 +154,25 @@ def test_real_aasist_checkpoint(client, tmp_path, monkeypatch):
     assert response.json()["timeline"]
 
 
+def test_dinov2_uses_saved_ai_cutoff(client, tmp_path, monkeypatch):
+    checkpoint = tmp_path / "models/video_dinov2/final.pth"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.touch()
+    monkeypatch.delenv("DEEPSHIELD_VIDEO_MODEL", raising=False)
+    monkeypatch.setattr("ml.video_dinov2.load", lambda *_: (None, None, None, None, 0.225))
+    monkeypatch.setattr(
+        "backend.main.score_file",
+        lambda *_: ({"real": 0.7, "AI-generated": 0.3}, [], []),
+    )
+
+    response = client.post("/api/analyze/video", files={"file": ("clip.mp4", b"clip", "video/mp4")})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["model"] == "Fine-tuned DINOv2 video detector"
+    assert result["predicted_class"] == "AI-generated"
+    assert result["confidence"] == 0.3
+
+
 def test_real_video_face_checkpoint(client, tmp_path, monkeypatch):
     checkpoint = ROOT / "models/meso4Incep_best.pth"
     if not checkpoint.is_file():
@@ -162,6 +181,7 @@ def test_real_video_face_checkpoint(client, tmp_path, monkeypatch):
     model = face_model(checkpoint)
     assert not model.training
     monkeypatch.setenv("DEEPSHIELD_MODEL_DIR", str(checkpoint.parent))
+    monkeypatch.setenv("DEEPSHIELD_VIDEO_MODEL", "legacy")
     video = tmp_path / "no-face.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=128x128:r=25:d=1",
                     "-c:v", "libx264", "-threads", "2", str(video)], check=True)

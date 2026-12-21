@@ -744,7 +744,10 @@ function ResultView({
       </div>
       {result.confidence !== null && (
         <p>
-          Top model score <strong>{pct(result.confidence)}</strong> ·{" "}
+          {Object.values(result.probabilities).some((score) => score > result.confidence!)
+            ? "Model score"
+            : "Top model score"}{" "}
+          <strong>{pct(result.confidence)}</strong> ·{" "}
           {result.calibrated ? "calibrated" : "uncalibrated"}
         </p>
       )}

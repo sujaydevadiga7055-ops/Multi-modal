@@ -22,6 +22,8 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers, MutableHeaders
 
+DINOV2_VIDEO_CHECKPOINT = "video_dinov2/final.pth"
+
 Media = Literal["image", "audio", "video"]
 app = FastAPI(title="DeepShield AI", version="2.0.0")
 WORKERS = BoundedSemaphore(2)
@@ -86,7 +88,13 @@ def model_for(media):
     if media == "image" and os.getenv("DEEPSHIELD_IMAGE_MODEL") == "fsd-pscc":
         return Model("image_fsd_pscc.json", "FSD + PSCC-Net forensic ensemble", "1",
                      "Research-use image detector. Coverage depends on the data used to fit the three-class head.")
-    if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "video-foundation":
+    video_adapter = os.getenv("DEEPSHIELD_VIDEO_MODEL")
+    if media == "video" and (video_adapter == "dinov2" or (
+        video_adapter is None and (model_dir / DINOV2_VIDEO_CHECKPOINT).is_file()
+    )):
+        return Model(DINOV2_VIDEO_CHECKPOINT, "Fine-tuned DINOv2 video detector", "10 additional epochs",
+                     "Analyzes sampled video frames. Performance depends on source and generator.")
+    if media == "video" and video_adapter == "video-foundation":
         return Model("video_foundation.pth", "Full-frame video forensic classifier", "1",
                      "Video-level authenticity estimates depend on the training sources and generators.")
     if media == "video" and os.getenv("DEEPSHIELD_VIDEO_MODEL") == "r3d":
@@ -300,6 +308,9 @@ def score_file(path, media, checkpoint):
     if media == "audio" and checkpoint.name == "audio_xlsr.pth":
         from ml.xlsr import predict
         return predict(path, checkpoint)
+    if media == "video" and checkpoint.name == "final.pth" and checkpoint.parent.name == "video_dinov2":
+        from ml.video_dinov2 import predict
+        return predict(path, checkpoint)
     if media == "video" and checkpoint.name == "video_foundation.pth":
         from ml.video_foundation import predict
         return predict(path, duration, checkpoint)
@@ -356,6 +367,7 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
     checkpoint = artifact(model)
     binary_image = media == "image" and model.file == "image_binary/best.pth"
     overlay = None
+    video_decision = None
     try:
         with TemporaryDirectory(prefix="deepshield-") as directory:
             path = Path(directory) / "upload"
@@ -368,6 +380,9 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
                 findings = [] if overlay else ["Grad-CAM found no regions supporting the predicted class."]
             else:
                 scores, timeline, findings = score_file(path, media, checkpoint)
+                if media == "video" and model.file == DINOV2_VIDEO_CHECKPOINT:
+                    from ml.video_dinov2 import decision
+                    video_decision = decision(scores, checkpoint)
     except (ValueError, UnidentifiedImageError, Image.DecompressionBombError, subprocess.TimeoutExpired) as exc:
         raise HTTPException(422, "Media could not be processed within the supported format or resource limits.") from exc
     except HTTPException:
@@ -388,7 +403,7 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
         threshold = 0.5
         score_limitation = "Scores are uncalibrated. The higher-scoring class is returned."
     sidecar = checkpoint.with_name(f"{checkpoint.name}.calibration.json")
-    if sidecar.is_file() and not binary_image:
+    if sidecar.is_file() and not binary_image and video_decision is None:
         try:
             from ml.calibration import apply_calibration
             calibration = load_calibration(sidecar, checkpoint)
@@ -402,6 +417,10 @@ def analyze(media: Media, request: Request, file: UploadFile = File(...), grad_c
     confidence = scores.get(label)
     if confidence is None or confidence < threshold:
         label = "inconclusive"
+    if video_decision is not None:
+        label, cutoff = video_decision
+        confidence = scores[label]
+        score_limitation = f"Scores are uncalibrated. The saved AI-generated cutoff is {cutoff:.2%}."
     if media == "video" and "manipulated" in scores:
         scores = {"real": scores["real"], "fake": scores["manipulated"]}
         if label == "manipulated":
