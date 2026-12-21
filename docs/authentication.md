@@ -1,6 +1,10 @@
 # DeepShield accounts
 
-DeepShield uses Clerk for account creation, verification, password recovery where enabled, and Google sign-in. Authentication is opt-in for existing local installations. The public website must run with authentication enabled on both services.
+## Local accounts
+
+Run `node scripts/start.mjs` and open `http://localhost:3000`. Choose **Sign up**, create an account, then **Sign in**. The launcher enables local accounts unless Clerk is configured. Account records and sessions live in the local SQLite database under `var/`. Passwords are hashed with scrypt. Existing local-mode analysis history stays in its original database, and each new account starts with private history.
+
+Local accounts are for the loopback application. Use Clerk for hosted deployments, Google sign-in, phone verification, or email-based recovery. To explicitly choose local accounts on a machine that already has Clerk configured, set `DEEPSHIELD_AUTH_MODE=local` before starting the launcher.
 
 ## Configure Clerk
 

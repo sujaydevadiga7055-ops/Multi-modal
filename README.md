@@ -14,7 +14,7 @@ The project has **no verified 90% accuracy result** for any modality. Changes in
 
 ## Run locally
 
-To add sign-in, sign-up, and private account history, follow the [Clerk account setup](docs/authentication.md).
+The one-command launcher enables local email and password accounts with private history. For optional Google sign-in or SMS verification, see [account setup](docs/authentication.md).
 
 Install Python 3.12, Node.js 24, and FFmpeg with both `ffmpeg` and `ffprobe` on PATH. Linux users can get FFmpeg from their system package manager. Windows users can install FFmpeg with `winget install Gyan.FFmpeg`, then open a new shell.
 

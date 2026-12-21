@@ -1,5 +1,6 @@
 "use client";
 
+import { LocalAccount } from "./local-auth";
 import { UserButton } from "@clerk/nextjs";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -112,8 +113,11 @@ async function get<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export default function Home({ accountsEnabled = false }: { accountsEnabled?: boolean }) {
-  const defaultPage = accountsEnabled ? "dashboard" : "home";
+export default function Home({ accountsEnabled = false, localAccount }: {
+  accountsEnabled?: boolean;
+  localAccount?: string;
+}) {
+  const defaultPage = accountsEnabled || localAccount ? "dashboard" : "home";
   const [page, setPage] = useState<Page>(defaultPage);
   const [theme, setTheme] = useState("light");
   const [menu, setMenu] = useState(false);
@@ -218,6 +222,7 @@ export default function Home({ accountsEnabled = false }: { accountsEnabled?: bo
               {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
             </button>
             {accountsEnabled && <UserButton />}
+            {localAccount && <LocalAccount name={localAccount} />}
           </div>
         </header>
         <div className="content">

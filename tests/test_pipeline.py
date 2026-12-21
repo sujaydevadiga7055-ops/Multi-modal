@@ -89,6 +89,46 @@ def test_history_and_report_with_injected_service_result(client, monkeypatch):
     assert download.headers["content-disposition"].startswith("attachment")
 
 
+def test_local_signup_login_and_logout(client, monkeypatch):
+    monkeypatch.setenv("DEEPSHIELD_AUTH_MODE", "local")
+    origin = {"Origin": "http://localhost:3000"}
+    credentials = {"email": "tester@example.test", "password": "a strong test password"}
+    signup = {**credentials, "name": "Local Tester"}
+
+    assert client.get("/api/history").status_code == 401
+    assert client.post("/api/auth/signup", json=signup).status_code == 403
+    assert client.post("/api/auth/signup", json=signup, headers=origin).status_code == 201
+    assert client.post("/api/auth/signup", json=signup, headers=origin).status_code == 409
+    assert client.get("/api/auth/session").status_code == 401
+    wrong = {**credentials, "password": "wrong"}
+    assert client.post("/api/auth/login", json=wrong, headers=origin).status_code == 401
+    oversized = {**credentials, "password": "private-password" * 12}
+    rejected = client.post("/api/auth/login", json=oversized, headers=origin)
+    assert rejected.status_code == 422
+    assert oversized["password"] not in rejected.text
+
+    logged_in = client.post("/api/auth/login", json=credentials, headers=origin)
+    assert logged_in.status_code == 200
+    assert "HttpOnly" in logged_in.headers["set-cookie"]
+    assert logged_in.headers["cache-control"] == "private, no-store"
+    assert client.get("/api/auth/session").json()["email"] == credentials["email"]
+    assert client.get("/api/history").json() == []
+
+    monkeypatch.setattr("backend.main.score_file", lambda *args: ({"real": 0.9}, [], []))
+    result = client.post("/api/analyze/image", headers=origin,
+                         files={"file": ("test.png", png(), "image/png")})
+    assert result.status_code == 200
+    assert client.get("/api/history").json() == [result.json()]
+    assert client.post("/api/auth/logout", headers=origin).status_code == 204
+    assert client.get("/api/history").status_code == 401
+
+    other = {"email": "other@example.test", "password": "another test password"}
+    assert client.post("/api/auth/signup", json={**other, "name": "Other"}, headers=origin).status_code == 201
+    assert client.post("/api/auth/login", json=other, headers=origin).status_code == 200
+    assert client.get("/api/history").json() == []
+    assert client.get(f"/api/reports/{result.json()['id']}").status_code == 404
+
+
 def test_account_history_is_private(client, monkeypatch):
     monkeypatch.setenv("DEEPSHIELD_REQUIRE_AUTH", "1")
     token = "integration-test-token-with-at-least-32-characters"

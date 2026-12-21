@@ -22,11 +22,14 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers, MutableHeaders
 
+from backend import accounts
+
 DINOV2_VIDEO_CHECKPOINT = "video_dinov2/final.pth"
 
 Media = Literal["image", "audio", "video"]
 app = FastAPI(title="DeepShield AI", version="2.0.0")
 WORKERS = BoundedSemaphore(2)
+app.include_router(accounts.router)
 
 
 @dataclass(frozen=True)
@@ -166,8 +169,21 @@ class WorkspaceAuthMiddleware:
         headers = Headers(scope=scope)
         user = headers.get("x-deepshield-user")
         token = headers.get("x-deepshield-proxy-token")
+        local = accounts.local_enabled()
         try:
-            if os.getenv("DEEPSHIELD_REQUIRE_AUTH") == "1":
+            if local:
+                request = Request(scope)
+                if request.method not in ("GET", "HEAD", "OPTIONS"):
+                    accounts.check_origin(request)
+                if scope["path"] not in accounts.PUBLIC_PATHS:
+                    from starlette.concurrency import run_in_threadpool
+                    account = await run_in_threadpool(accounts.account_for, request.cookies.get(accounts.COOKIE))
+                    if account is None:
+                        raise HTTPException(401, "Sign in to continue.")
+                    user = account["id"]
+                else:
+                    user = None
+            elif os.getenv("DEEPSHIELD_REQUIRE_AUTH") == "1":
                 trusted = os.getenv("DEEPSHIELD_AUTH_PROXY_TOKEN", "")
                 if len(trusted) < 32 or not trusted.isascii():
                     raise HTTPException(503, "Authentication setup is incomplete.")
@@ -188,7 +204,7 @@ class WorkspaceAuthMiddleware:
                 MutableHeaders(scope=message)["Cache-Control"] = "private, no-store"
             await send(message)
 
-        await self.app(scope, receive, send_private if user else send)
+        await self.app(scope, receive, send_private if local or user else send)
 
 
 app.add_middleware(WorkspaceAuthMiddleware)

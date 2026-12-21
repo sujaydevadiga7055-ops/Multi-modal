@@ -12,7 +12,8 @@ export default async function Layout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   await connection();
-  const accountsEnabled = process.env.DEEPSHIELD_REQUIRE_AUTH === "1"
+  const accountsEnabled = process.env.DEEPSHIELD_AUTH_MODE !== "local"
+    && process.env.DEEPSHIELD_REQUIRE_AUTH === "1"
     && !!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 
   return (

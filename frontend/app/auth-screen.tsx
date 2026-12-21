@@ -1,3 +1,4 @@
+import { LocalAuth } from "./local-auth";
 import { SignIn, SignUp } from "@clerk/nextjs";
 import { ArrowRight, Fingerprint, ShieldCheck } from "lucide-react";
 
@@ -20,9 +21,10 @@ const appearance = {
 export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const enabled = process.env.DEEPSHIELD_REQUIRE_AUTH === "1";
   const signingIn = mode === "sign-in";
+  const local = process.env.DEEPSHIELD_AUTH_MODE === "local";
 
   return (
-    <main className="authScreen">
+    <main className={local ? "authScreen authScreenLocal" : "authScreen"}>
       <div className="authCard">
         <section className="authBrand">
           <Fingerprint className="authPrint" aria-hidden="true" strokeWidth={0.75} />
@@ -41,7 +43,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           </a>
         </section>
         <section className="authForm" aria-label={signingIn ? "Sign in" : "Create an account"}>
-          {!enabled ? (
+          {local ? <LocalAuth signingIn={signingIn} /> : !enabled ? (
             <div className="authSetup">
               <h2>{signingIn ? "Sign in" : "Create an account"}</h2>
               <p>Connect a Clerk project to enable Google, email, and phone sign-in.</p>

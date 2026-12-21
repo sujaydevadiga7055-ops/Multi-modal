@@ -1068,3 +1068,85 @@ footer span {
     padding-block: 20px;
   }
 }
+
+.authScreenLocal {
+  background: #211e2c;
+  color: #f8f4ff;
+}
+
+.authScreenLocal .authCard {
+  border-color: #484059;
+  background: #2c2638;
+  box-shadow: 0 24px 65px #110c19a0;
+}
+
+.authScreenLocal .authBrand {
+  background:
+    radial-gradient(ellipse at 24% 10%, #7056bf, transparent 78%),
+    linear-gradient(145deg, #402e72, #211938 75%);
+  color: #fffaff;
+}
+
+.authScreenLocal .authPrint { color: #d1b7ff; }
+.authScreenLocal .authBrand p { color: #e6dafa; }
+.authScreenLocal .authWordmark span { background: #e7dcff; color: #492d82; }
+.authScreenLocal .authSwitch { border-color: #ac93cf; }
+
+.localAuthForm {
+  width: min(100%, 360px);
+  display: grid;
+  gap: 15px;
+  padding: 12px;
+}
+
+.localAuthForm h2 { font-size: 30px; }
+.localAuthForm p, .localAuthForm small { color: #d7cce4; }
+.localAuthForm a { color: #ddc7ff; text-decoration: underline; }
+.localAuthForm p[role="alert"] { color: #ffbdca; }
+
+.localAuthForm label {
+  display: grid;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.localAuthForm input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid #61546f;
+  background: #372f45;
+  color: #fff;
+}
+
+.localAuthForm input:focus-visible, .localAuthForm button:focus-visible {
+  outline: 2px solid #d3b5ff;
+  outline-offset: 2px;
+}
+
+.localAuthForm button {
+  min-height: 45px;
+  border: 0;
+  border-radius: 9px;
+  background: #d3b5ff;
+  color: #241633;
+  font-weight: 750;
+}
+
+.localAccount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.localAccount span {
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 550px) {
+  .localAccount span { display: none; }
+}

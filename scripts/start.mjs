@@ -79,7 +79,8 @@ try {
 
   const backendEnv = { ...process.env, OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || "4" };
   require("@next/env").loadEnvConfig(frontend, true);
-  for (const key of ["DEEPSHIELD_REQUIRE_AUTH", "DEEPSHIELD_AUTH_PROXY_TOKEN"]) {
+  process.env.DEEPSHIELD_AUTH_MODE ??= process.env.DEEPSHIELD_REQUIRE_AUTH === "1" ? "clerk" : "local";
+  for (const key of ["DEEPSHIELD_AUTH_MODE", "DEEPSHIELD_AUTH_ORIGIN", "DEEPSHIELD_REQUIRE_AUTH", "DEEPSHIELD_AUTH_PROXY_TOKEN"]) {
     if (process.env[key] !== undefined) backendEnv[key] = process.env[key];
   }
 

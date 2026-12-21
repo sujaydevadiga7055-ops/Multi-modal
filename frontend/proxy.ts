@@ -41,7 +41,7 @@ const protect = clerkMiddleware(async (auth, request) => {
 });
 
 export function proxy(request: NextRequest, event: NextFetchEvent) {
-  if (process.env.DEEPSHIELD_REQUIRE_AUTH !== "1") {
+  if (process.env.DEEPSHIELD_AUTH_MODE === "local" || process.env.DEEPSHIELD_REQUIRE_AUTH !== "1") {
     return NextResponse.next({ request: { headers: forwardedHeaders(request) } });
   }
   if (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || !process.env.CLERK_SECRET_KEY ||
