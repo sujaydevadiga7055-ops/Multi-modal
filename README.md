@@ -59,6 +59,12 @@ Open `http://localhost:3000` when the launcher reports that DeepShield is ready.
 
 Install the checkpoints on the host first, then run `docker compose up --build` and open port 3000 on loopback. The backend is internal to the Compose network. The encoder cache is persisted across container replacements. Uploaded media stays transient. Before opening access beyond loopback, configure authentication and verify sign-in, image uploads, and video uploads against that deployment. Its container user (UID 10001) needs read access to mounted checkpoint and report directories. If your build uses an HTTPS proxy, supply the trusted CA bundle with a Compose build secret named `build_ca` for both services. It is mounted during dependency installation only.
 
+## Deploy on Render
+
+Create one Docker Web Service from `feature/deepshield-ai-v2` with the root directory blank, Dockerfile path `./Dockerfile`, and build context `.`. Leave Docker Command blank to use the image startup command. The image runs Next.js on Render's public port and FastAPI on private loopback. It installs the released epoch-10 CLIP image model, DINOv2 video model, and tuned LFCC audio model during the build.
+
+Use a paid instance sized for CPU inference. Start with at least 4 GB RAM and verify image, Grad-CAM, audio, and video requests under real usage before opening access. Mount a persistent disk at `/app/var`, writable by UID 10001, to retain signup accounts and analysis history across deploys. The default uses email and password accounts. When using a custom domain, set `DEEPSHIELD_AUTH_ORIGIN` to the public HTTPS origin without a trailing slash.
+
 ## API
 
 | Method and path | Response |

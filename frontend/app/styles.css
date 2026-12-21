@@ -677,22 +677,6 @@ footer {
 footer span {
   margin-left: auto;
 }
-@media (min-width: 941px) and (max-width: 1280px) {
-  .shell {
-    grid-template-columns: 230px minmax(0, 1fr);
-  }
-
-  .topbar,
-  .content {
-    padding-inline: 24px;
-  }
-
-  .content {
-    padding-top: 24px;
-  }
-
-}
-
 @media (max-width: 940px) {
   .shell {
     grid-template-columns: 226px minmax(0, 1fr);
@@ -916,12 +900,6 @@ footer span {
 .studioModes + .analysisGrid .dropzone {
   min-height: 155px;
   background: color-mix(in srgb, var(--accentSurface), var(--panel) 60%);
-}
-
-@media (min-width: 941px) and (max-width: 1280px) {
-  .studioHero {
-    padding: clamp(28px, 3vw, 38px);
-  }
 }
 
 @media (max-width: 1050px) {
@@ -1208,12 +1186,4 @@ footer span {
 
 @media (max-width: 550px) {
   .localAccount span { display: none; }
-
-  .topbar .breadcrumb > span {
-    display: none;
-  }
-
-  .topbarActions {
-    gap: 8px;
-  }
 }

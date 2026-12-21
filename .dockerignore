@@ -9,3 +9,5 @@ videos
 datasets
 reports
 var
+**/.env
+**/.env.*

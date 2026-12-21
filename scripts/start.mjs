@@ -8,11 +8,14 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const frontend = join(root, "frontend");
-const python = process.platform === "win32"
+const production = process.argv.includes("--production");
+const host = production ? "0.0.0.0" : "localhost";
+const port = production ? Number(process.env.PORT ?? 10000) : 3000;
+const python = production ? "python" : process.platform === "win32"
   ? join(root, ".venv", "Scripts", "python.exe")
   : join(root, ".venv", "bin", "python");
 const api = "http://127.0.0.1:8010";
-const website = "http://localhost:3000";
+const website = `http://${production ? "127.0.0.1" : host}:${port}`;
 const children = [];
 let stopping = false;
 
@@ -63,7 +66,7 @@ process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 
 try {
-  if (!existsSync(python)) {
+  if (!production && !existsSync(python)) {
     throw new Error("Python environment missing. Create .venv and install the backend dependencies first.");
   }
 
@@ -75,10 +78,11 @@ try {
     throw new Error("Frontend dependencies missing. Run npm ci in the frontend folder once.");
   }
 
-  await Promise.all([checkPort("127.0.0.1", 8010), checkPort("localhost", 3000)]);
+  await Promise.all([checkPort("127.0.0.1", 8010), checkPort(host, port)]);
 
   const backendEnv = { ...process.env, OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || "4" };
-  require("@next/env").loadEnvConfig(frontend, true);
+  require("@next/env").loadEnvConfig(frontend, !production);
+  process.env.DEEPSHIELD_AUTH_ORIGIN ??= process.env.RENDER_EXTERNAL_URL;
   process.env.DEEPSHIELD_AUTH_MODE ??= process.env.DEEPSHIELD_REQUIRE_AUTH === "1" ? "clerk" : "local";
   for (const key of ["DEEPSHIELD_AUTH_MODE", "DEEPSHIELD_AUTH_ORIGIN", "DEEPSHIELD_REQUIRE_AUTH", "DEEPSHIELD_AUTH_PROXY_TOKEN"]) {
     if (process.env[key] !== undefined) backendEnv[key] = process.env[key];
@@ -95,7 +99,9 @@ try {
     if (!backendReady && !stopping) throw new Error("Backend exited during startup. See the output above.");
 
     if (!stopping) {
-      const web = start(process.execPath, [next, "dev", "--hostname", "localhost", "--port", "3000"], frontend, {
+      const web = start(process.execPath, [
+        next, production ? "start" : "dev", "--hostname", host, "--port", String(port),
+      ], frontend, {
         ...process.env,
         DEEPSHIELD_API: api,
       });
@@ -117,7 +123,7 @@ try {
 } catch (error) {
   if (!stopping) {
     console.error(error.code === "EADDRINUSE"
-      ? "Port 3000 or 8010 is already in use. Stop the old DeepShield terminals and retry."
+      ? `Port ${port} or 8010 is already in use.`
       : error.message);
     process.exitCode = 1;
   }
